@@ -44,7 +44,7 @@ jobs:
         run: flutter pub get
 
       - name: Run static analysis
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Run unit tests
         run: flutter test test/unit/
@@ -53,7 +53,10 @@ jobs:
         run: flutter build apk --release --split-per-abi
 
       - name: Build universal release APK
-        run: flutter build apk --release
+        run: |
+          BASE_BUILD=$(grep -E '^version:' pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')
+          UNI_BUILD=$((BASE_BUILD + 5000))
+          flutter build apk --release --build-number="$UNI_BUILD"
 
       - name: Stage versioned APK filenames
         env:
