@@ -10,10 +10,13 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/user_error_message.dart';
 import '../../../data/models/order_model.dart';
+import '../../../providers/auth_provider.dart';
 import '../../../providers/cart_provider.dart';
 import '../../../providers/order_provider.dart';
+import '../../../providers/session_provider.dart';
 import '../../../providers/sync_queue_provider.dart';
 import '../../widgets/language_toggle_button.dart';
+import '../../widgets/receipt_action_bar.dart';
 import '../orders/widgets/return_process_bottom_sheet.dart';
 
 /// Screen 6: OrderSuccessReceiptScreen (`/receipt`)
@@ -56,6 +59,10 @@ class OrderSuccessReceiptScreen extends ConsumerWidget {
     final isSynced = (order?.isSynced ?? false) || (syncStatusAsync.value == 'synced');
     final isSyncFailed = !isSynced && (syncStatusAsync.value == 'failed');
     final syncQueueState = ref.watch(syncQueueProvider);
+    final sessionState = ref.watch(sessionProvider);
+    final authState = ref.watch(authSessionProvider);
+    final storeName = sessionState.selectedConfig?.name ?? 'MetaPOS BD';
+    final cashierName = authState.userName;
 
     return PopScope(
       canPop: false,
@@ -539,6 +546,16 @@ class OrderSuccessReceiptScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+
+                        // Receipt Actions: Print (Android/OS), Share, Download PDF
+                        ReceiptActionBar(
+                          order: order,
+                          storeName: storeName,
+                          cashierName: cashierName,
+                          isRefund: isRefund,
+                          isBangla: isBangla,
                         ),
                         const SizedBox(height: AppSpacing.md),
 

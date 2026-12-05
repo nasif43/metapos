@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.4] - 2026-12-05
+
+### Added
+- **Real Receipt Printing, Sharing & PDF Download**:
+  - Added `ReceiptPdfService` generating 80mm POS receipt and refund voucher PDFs with bundled Unicode fonts (`Roboto` + `NotoSansBengali`) for both English and Bengali text.
+  - **Print**: Connected directly to Android's native Print framework (`printing` / `PrintManager`) for printing via configured system/Wi-Fi/Mopria printers or OS Save-as-PDF.
+  - **Share**: Added native OS Share Sheet integration (`share_plus`) to share the generated receipt PDF directly via WhatsApp, email, or other apps.
+  - **Download as PDF**: Added one-tap PDF export saving receipts to the device `Downloads` folder (with app documents fallback under scoped storage).
+  - Integrated `ReceiptActionBar` on both `OrderSuccessReceiptScreen` (generated bills & refund vouchers) and `OrderDetailScreen` (past orders).
+
+---
+
 ## [1.0.3] - 2026-11-25
 
 ### Fixed
@@ -117,6 +129,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Removed the duplicate Point of Sale banner button in the dashboard hero header; POS is cleanly launched via the floating action button.
 - **Tester Credentials**:
   - Pre-filled login credentials updated to `admin` / `admin` for human testing ease.
+
+---
+
+## [1.0.4] - 2026-12-05
+
+### Added
+- **Real Receipt Printing, Sharing & PDF Download**:
+  - Added `ReceiptPdfService` generating 80mm POS receipt and refund voucher PDFs with bundled Unicode fonts (`Roboto` + `NotoSansBengali`) for both English and Bengali text.
+  - **Print**: Connected directly to Android's native Print framework (`printing` / `PrintManager`) for printing via configured system/Wi-Fi/Mopria printers or OS Save-as-PDF.
+  - **Share**: Added native OS Share Sheet integration (`share_plus`) to share the generated receipt PDF directly via WhatsApp, email, or other apps.
+  - **Download as PDF**: Added one-tap PDF export saving receipts to the device `Downloads` folder (with app documents fallback under scoped storage).
+  - Integrated `ReceiptActionBar` on both `OrderSuccessReceiptScreen` (generated bills & refund vouchers) and `OrderDetailScreen` (past orders).
 
 ---
 

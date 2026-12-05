@@ -10,6 +10,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/order_model.dart';
 import '../../../providers/return_order_provider.dart';
 import '../../widgets/language_toggle_button.dart';
+import '../../widgets/receipt_action_bar.dart';
 import 'widgets/return_process_bottom_sheet.dart';
 
 /// Screen M3.2 — Order Detail with return line selection
@@ -81,6 +82,14 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           children: [
             // Order header card
             _OrderHeaderCard(order: order, dateStr: dateStr, isBangla: isBangla),
+            const SizedBox(height: AppSpacing.md),
+
+            // Receipt Actions: Print, Share, Download PDF
+            ReceiptActionBar(
+              order: order,
+              isRefund: order.isRefund,
+              isBangla: isBangla,
+            ),
             const SizedBox(height: AppSpacing.md),
 
             // Section title

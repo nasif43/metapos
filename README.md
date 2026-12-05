@@ -8,7 +8,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.13+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.1+-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![State](https://img.shields.io/badge/State-Riverpod%202.6-black)](https://riverpod.dev)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-emerald)](#releases)
+[![Release](https://img.shields.io/badge/Release-v1.0.4-emerald)](https://github.com/nasif43/metapos/releases)
 [![License](https://img.shields.io/badge/License-Proprietary-red)](#)
 
 </div>
@@ -46,9 +46,11 @@ The application features full bilingual localization (**Bengali & English**), co
 - Hourly sales and order volume histograms.
 - Real-time session monitoring with active cashier and float tracking.
 
-### 🖨️ Thermal Printing & Receipts
-- Thermal receipt preview (32-column roll) with custom Bengali typography.
-- ESC/POS print support for 58mm and 80mm wireless Bluetooth/network receipt printers.
+### 🖨️ Receipt Printing, Sharing & PDF Download
+- Thermal receipt preview (32-column roll) with custom Bengali typography for sales receipts and refund vouchers.
+- **Native Print**: Connects to Android's system Print framework (`printing`) for printing to any configured Wi-Fi, Mopria, or system printer (plus OS Save-as-PDF).
+- **Share Receipt**: Exports an 80mm formatted PDF receipt (with `Roboto` + `NotoSansBengali` Unicode font support) directly to Android's native Share Sheet (`share_plus`).
+- **Download as PDF**: Saves receipts directly to the device `Downloads` folder from both the post-checkout receipt screen and past Order Detail screen.
 
 ### ⚡ Offline-First Architecture
 - SQLite schema v4 persistence for orders, order lines, catalog, categories, and sync queues.

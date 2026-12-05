@@ -2,7 +2,7 @@ name: metapos
 description: "MetaPOS - Retail & Book Fair Flutter Mobile POS for Odoo 19"
 publish_to: 'none'
 
-version: 1.0.3+2004
+version: 1.0.4+2005
 
 environment:
   sdk: ^3.13.7
@@ -26,6 +26,9 @@ dependencies:
   path: ^1.9.0
   connectivity_plus: ^6.1.0
   mobile_scanner: ^7.5.0
+  pdf: ^3.13.1
+  printing: ^5.15.1
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:
@@ -36,3 +39,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/fonts/
