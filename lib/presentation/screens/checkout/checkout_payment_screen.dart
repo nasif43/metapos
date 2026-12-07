@@ -220,6 +220,11 @@ class _CheckoutPaymentScreenState extends ConsumerState<CheckoutPaymentScreen>
           .map((i) => i.toOrderLine(isTaxInclusive: cartState.isMrpInclusiveTax))
           .toList();
 
+      // Allocate unique monotonic sequence number for this session
+      final nextSeq = await ref
+          .read(offlineQueueRepositoryProvider)
+          .getNextSequenceNumber(sessionId);
+
       // Construct the actual OrderModel
       final order = OrderModel.create(
         sessionId: sessionId,
@@ -228,6 +233,7 @@ class _CheckoutPaymentScreenState extends ConsumerState<CheckoutPaymentScreen>
         lines: orderLines,
         payments: paymentLines,
         userId: userId,
+        sequenceNumber: nextSeq,
       );
 
       // 1. Submit to SQLite offline queue & trigger live sync via OrderRepository

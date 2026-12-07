@@ -41,14 +41,16 @@ class _ReceiptActionBarState extends State<ReceiptActionBar> {
       await task();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            UserErrorMessage.format(e, isBangla: widget.isBangla),
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              UserErrorMessage.format(e, isBangla: widget.isBangla),
+            ),
+            backgroundColor: AppColors.statusOutOfStock,
           ),
-          backgroundColor: AppColors.statusOutOfStock,
-        ),
-      );
+        );
     } finally {
       if (mounted) {
         setState(() => _busyAction = null);
@@ -77,6 +79,33 @@ class _ReceiptActionBarState extends State<ReceiptActionBar> {
       });
 
   Future<void> _onDownloadPdf() => _runAction('pdf', () async {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    widget.isBangla
+                        ? 'পিডিএফ ডাউনলোড হচ্ছে...'
+                        : 'Downloading PDF...',
+                  ),
+                ],
+              ),
+              duration: const Duration(seconds: 10),
+            ),
+          );
+
         final savedPath = await ReceiptPdfService.downloadReceiptPdf(
           widget.order,
           storeName: widget.storeName,
@@ -90,13 +119,15 @@ class _ReceiptActionBarState extends State<ReceiptActionBar> {
         final locationLabel = inDownloads
             ? (widget.isBangla ? 'Downloads ফোল্ডারে সংরক্ষিত হয়েছে' : 'Saved to Downloads')
             : (widget.isBangla ? 'অ্যাপ ডকুমেন্টসে সংরক্ষিত হয়েছে' : 'Saved to App Documents');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$locationLabel: $fileName'),
-            backgroundColor: AppColors.emerald,
-            duration: const Duration(seconds: 4),
-          ),
-        );
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('$locationLabel: $fileName'),
+              backgroundColor: AppColors.emerald,
+              duration: const Duration(seconds: 4),
+            ),
+          );
       });
 
   @override
@@ -127,7 +158,9 @@ class _ReceiptActionBarState extends State<ReceiptActionBar> {
         Expanded(
           child: _ActionButton(
             icon: Icons.picture_as_pdf_rounded,
-            label: isBangla ? 'পিডিএফ' : 'PDF',
+            label: _busyAction == 'pdf'
+                ? (isBangla ? 'হচ্ছে...' : 'Saving...')
+                : (isBangla ? 'পিডিএফ' : 'PDF'),
             isBusy: _busyAction == 'pdf',
             enabled: _busyAction == null,
             onPressed: _onDownloadPdf,

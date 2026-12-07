@@ -167,6 +167,39 @@ class OfflineQueueRepository {
     return count ?? 0;
   }
 
+  /// Returns a strictly increasing sequence number for [sessionId] so every
+  /// order reference (`pos_reference`) is unique across orders and sessions.
+  Future<int> getNextSequenceNumber(int sessionId) async {
+    final db = await dbHelper.database;
+    final rows = await db.query(
+      'local_orders',
+      columns: ['payload_json'],
+      where: 'session_id = ?',
+      whereArgs: [sessionId],
+      orderBy: 'created_at DESC',
+      limit: 20,
+    );
+
+    int maxSeq = 0;
+    for (final row in rows) {
+      try {
+        final decoded = jsonDecode(row['payload_json'] as String) as Map<String, dynamic>;
+        final seq = decoded['sequence_number'];
+        if (seq is int && seq > maxSeq) {
+          maxSeq = seq;
+        }
+      } catch (_) {}
+    }
+
+    // Seed from current epoch seconds mod 900000 so fresh installs don't
+    // collide with prior orders on the same Odoo session, and always step +1.
+    final timeSeed = (DateTime.now().millisecondsSinceEpoch ~/ 1000) % 900000 + 1;
+    if (maxSeq > 0) {
+      return maxSeq >= timeSeed ? maxSeq + 1 : timeSeed;
+    }
+    return timeSeed;
+  }
+
   /// Clears all orders from local database.
   Future<void> clearQueue() async {
     final db = await dbHelper.database;

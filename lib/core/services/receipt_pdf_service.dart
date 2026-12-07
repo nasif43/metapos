@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:flutter/painting.dart' as painting;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
@@ -15,6 +17,8 @@ import '../../data/models/order_model.dart';
 /// native share sheet, and local PDF download storage.
 class ReceiptPdfService {
   const ReceiptPdfService._();
+
+  static final RegExp _bengaliRegex = RegExp(r'[\u0980-\u09FF]');
 
   static Future<pw.ThemeData?> _loadFontTheme() async {
     try {
@@ -37,6 +41,94 @@ class ReceiptPdfService {
     }
   }
 
+  /// Shapes complex scripts (such as Bengali conjuncts and vowel signs) using
+  /// Flutter's native HarfBuzz/Skia engine and embeds a crisp 3x PNG into the PDF.
+  /// Returns a native [pw.Text] directly for pure ASCII/Latin strings.
+  static Future<pw.Widget> _shapedText(
+    String text, {
+    double fontSize = 8.5,
+    bool bold = false,
+    PdfColor color = PdfColors.black,
+    pw.TextAlign textAlign = pw.TextAlign.left,
+    double maxWidthPt = 190,
+  }) async {
+    if (!_bengaliRegex.hasMatch(text)) {
+      return pw.Text(
+        text,
+        textAlign: textAlign,
+        style: pw.TextStyle(
+          fontSize: fontSize,
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+          color: color,
+        ),
+      );
+    }
+
+    try {
+      const double scale = 3.0;
+      final flutterColor = ui.Color(color.toInt());
+      final flutterAlign = switch (textAlign) {
+        pw.TextAlign.center => ui.TextAlign.center,
+        pw.TextAlign.right => ui.TextAlign.right,
+        _ => ui.TextAlign.left,
+      };
+
+      final textPainter = painting.TextPainter(
+        text: painting.TextSpan(
+          text: text,
+          style: painting.TextStyle(
+            fontSize: fontSize * scale,
+            fontWeight: bold ? ui.FontWeight.w700 : ui.FontWeight.w400,
+            color: flutterColor,
+            height: 1.25,
+          ),
+        ),
+        textDirection: ui.TextDirection.ltr,
+        textAlign: flutterAlign,
+      )..layout(maxWidth: maxWidthPt * scale);
+
+      final imgWidth = textPainter.width.ceil().clamp(1, 2000);
+      final imgHeight = textPainter.height.ceil().clamp(1, 2000);
+
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      textPainter.paint(canvas, ui.Offset.zero);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(imgWidth, imgHeight);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+
+      if (byteData != null) {
+        final memImage = pw.MemoryImage(byteData.buffer.asUint8List());
+        final alignment = switch (textAlign) {
+          pw.TextAlign.center => pw.Alignment.center,
+          pw.TextAlign.right => pw.Alignment.centerRight,
+          _ => pw.Alignment.centerLeft,
+        };
+        return pw.Align(
+          alignment: alignment,
+          child: pw.Image(
+            memImage,
+            width: imgWidth / scale,
+            height: imgHeight / scale,
+          ),
+        );
+      }
+    } catch (_) {
+      // Fall back to pw.Text if Skia canvas is unavailable.
+    }
+
+    return pw.Text(
+      text,
+      textAlign: textAlign,
+      style: pw.TextStyle(
+        fontSize: fontSize,
+        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        color: color,
+      ),
+    );
+  }
+
   static String safeFileName(OrderModel order, {bool isRefund = false}) {
     final raw = order.posReference.isNotEmpty
         ? order.posReference
@@ -44,6 +136,23 @@ class ReceiptPdfService {
     final sanitized = raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
     final prefix = (isRefund || order.isRefund) ? 'MetaPOS_Refund' : 'MetaPOS_Receipt';
     return '${prefix}_$sanitized.pdf';
+  }
+
+  /// Resolves a non-colliding file path in [dir] so repeated downloads create
+  /// distinct files (`name.pdf`, `name (1).pdf`, `name (2).pdf`, ...).
+  static Future<File> resolveUniqueFile(Directory dir, String fileName) async {
+    var candidate = File(p.join(dir.path, fileName));
+    if (!await candidate.exists()) {
+      return candidate;
+    }
+    final base = p.basenameWithoutExtension(fileName);
+    final ext = p.extension(fileName);
+    var index = 1;
+    while (await candidate.exists()) {
+      candidate = File(p.join(dir.path, '$base ($index)$ext'));
+      index++;
+    }
+    return candidate;
   }
 
   static String _formatAmount(double amount) {
@@ -64,6 +173,60 @@ class ReceiptPdfService {
     final dateStr = DateFormat('dd MMM yyyy, hh:mm a').format(order.createdAt);
     final subtotalExcl = order.amountTotal - order.amountTax;
 
+    final effectiveStoreName = (storeName != null && storeName.trim().isNotEmpty)
+        ? storeName.trim()
+        : 'MetaPOS BD';
+
+    final storeHeaderWidget = await _shapedText(
+      effectiveStoreName,
+      fontSize: 13,
+      bold: true,
+      textAlign: pw.TextAlign.center,
+      maxWidthPt: 200,
+    );
+
+    final cashierWidget = (cashierName != null && cashierName.trim().isNotEmpty)
+        ? await _shapedText(
+            cashierName.trim(),
+            fontSize: 8,
+            bold: true,
+            textAlign: pw.TextAlign.right,
+            maxWidthPt: 135,
+          )
+        : null;
+
+    final customerWidget = (customerName != null && customerName.trim().isNotEmpty)
+        ? await _shapedText(
+            customerName.trim(),
+            fontSize: 8,
+            bold: true,
+            textAlign: pw.TextAlign.right,
+            maxWidthPt: 135,
+          )
+        : null;
+
+    final lineNameWidgets = <pw.Widget>[];
+    for (final line in order.lines) {
+      lineNameWidgets.add(
+        await _shapedText(
+          line.productName,
+          fontSize: 8.5,
+          maxWidthPt: 100,
+        ),
+      );
+    }
+
+    final paymentLabelWidgets = <pw.Widget>[];
+    for (final pay in order.payments) {
+      paymentLabelWidgets.add(
+        await _shapedText(
+          pay.paymentMethodName ?? 'Payment #${pay.paymentMethodId}',
+          fontSize: 8.5,
+          maxWidthPt: 115,
+        ),
+      );
+    }
+
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.roll80,
@@ -72,16 +235,7 @@ class ReceiptPdfService {
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              pw.Text(
-                (storeName != null && storeName.trim().isNotEmpty)
-                    ? storeName.trim()
-                    : 'MetaPOS BD',
-                textAlign: pw.TextAlign.center,
-                style: pw.TextStyle(
-                  fontSize: 13,
-                  fontWeight: pw.FontWeight.bold,
-                ),
-              ),
+              storeHeaderWidget,
               pw.SizedBox(height: 2),
               pw.Text(
                 effectiveRefund ? 'REFUND VOUCHER' : 'SALES RECEIPT',
@@ -97,10 +251,8 @@ class ReceiptPdfService {
               _metaRow('Order Ref', order.posReference.isNotEmpty ? order.posReference : order.uuid),
               if (order.ticketCode.isNotEmpty) _metaRow('Ticket', order.ticketCode),
               _metaRow('Date', dateStr),
-              if (cashierName != null && cashierName.trim().isNotEmpty)
-                _metaRow('Cashier', cashierName.trim()),
-              if (customerName != null && customerName.trim().isNotEmpty)
-                _metaRow('Customer', customerName.trim()),
+              if (cashierWidget != null) _metaWidgetRow('Cashier', cashierWidget),
+              if (customerWidget != null) _metaWidgetRow('Customer', customerWidget),
               pw.SizedBox(height: 4),
               pw.Divider(thickness: 0.6, borderStyle: pw.BorderStyle.dashed),
               pw.SizedBox(height: 4),
@@ -133,7 +285,7 @@ class ReceiptPdfService {
                 ],
               ),
               pw.SizedBox(height: 4),
-              for (final line in order.lines) ...[
+              for (var i = 0; i < order.lines.length; i++) ...[
                 pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
@@ -142,13 +294,10 @@ class ReceiptPdfService {
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
+                          lineNameWidgets[i],
                           pw.Text(
-                            line.productName,
-                            style: const pw.TextStyle(fontSize: 8.5),
-                          ),
-                          pw.Text(
-                            '${line.qty.toStringAsFixed(line.qty == line.qty.roundToDouble() ? 0 : 2)} x ${line.priceUnit.toStringAsFixed(2)}'
-                            '${line.discount > 0 ? ' (-${line.discount.toStringAsFixed(0)}%)' : ''}',
+                            '${order.lines[i].qty.toStringAsFixed(order.lines[i].qty == order.lines[i].qty.roundToDouble() ? 0 : 2)} x ${order.lines[i].priceUnit.toStringAsFixed(2)}'
+                            '${order.lines[i].discount > 0 ? ' (-${order.lines[i].discount.toStringAsFixed(0)}%)' : ''}',
                             style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
                           ),
                         ],
@@ -157,7 +306,8 @@ class ReceiptPdfService {
                     pw.Expanded(
                       flex: 2,
                       child: pw.Text(
-                        line.qty.toStringAsFixed(line.qty == line.qty.roundToDouble() ? 0 : 2),
+                        order.lines[i].qty.toStringAsFixed(
+                            order.lines[i].qty == order.lines[i].qty.roundToDouble() ? 0 : 2),
                         textAlign: pw.TextAlign.right,
                         style: const pw.TextStyle(fontSize: 8.5),
                       ),
@@ -165,7 +315,7 @@ class ReceiptPdfService {
                     pw.Expanded(
                       flex: 3,
                       child: pw.Text(
-                        line.priceSubtotalIncl.toStringAsFixed(2),
+                        order.lines[i].priceSubtotalIncl.toStringAsFixed(2),
                         textAlign: pw.TextAlign.right,
                         style: const pw.TextStyle(fontSize: 8.5),
                       ),
@@ -191,10 +341,19 @@ class ReceiptPdfService {
                 _totalRow('Change', _formatAmount(order.amountReturn)),
               if (order.payments.isNotEmpty) ...[
                 pw.SizedBox(height: 4),
-                for (final pay in order.payments)
-                  _totalRow(
-                    pay.paymentMethodName ?? 'Payment #${pay.paymentMethodId}',
-                    _formatAmount(pay.amount),
+                for (var i = 0; i < order.payments.length; i++)
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.only(bottom: 1.5),
+                    child: pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Expanded(child: paymentLabelWidgets[i]),
+                        pw.Text(
+                          _formatAmount(order.payments[i].amount),
+                          style: const pw.TextStyle(fontSize: 8.5),
+                        ),
+                      ],
+                    ),
                   ),
               ],
               pw.SizedBox(height: 6),
@@ -221,20 +380,26 @@ class ReceiptPdfService {
   }
 
   static pw.Widget _metaRow(String label, String value) {
+    return _metaWidgetRow(
+      label,
+      pw.Text(
+        value,
+        textAlign: pw.TextAlign.right,
+        style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+      ),
+    );
+  }
+
+  static pw.Widget _metaWidgetRow(String label, pw.Widget valueWidget) {
     return pw.Padding(
       padding: const pw.EdgeInsets.only(bottom: 2),
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
         children: [
           pw.Text('$label:', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
           pw.SizedBox(width: 8),
-          pw.Expanded(
-            child: pw.Text(
-              value,
-              textAlign: pw.TextAlign.right,
-              style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
-            ),
-          ),
+          pw.Expanded(child: valueWidget),
         ],
       ),
     );
@@ -313,8 +478,9 @@ class ReceiptPdfService {
     );
   }
 
-  /// Saves the generated PDF receipt to the device Downloads folder (or app
-  /// documents directory when public Downloads is not writable) and returns the path.
+  /// Saves a fresh copy of the generated PDF receipt to the device Downloads
+  /// folder (or app documents directory when public Downloads is not writable)
+  /// using a unique filename on every call, and returns the saved path.
   static Future<String> downloadReceiptPdf(
     OrderModel order, {
     String? storeName,
@@ -343,7 +509,7 @@ class ReceiptPdfService {
         if (!await dir.exists()) {
           await dir.create(recursive: true);
         }
-        final target = File(p.join(dir.path, fileName));
+        final target = await resolveUniqueFile(dir, fileName);
         await target.writeAsBytes(bytes, flush: true);
         return target.path;
       } catch (_) {

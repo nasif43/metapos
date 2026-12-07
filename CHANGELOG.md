@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.5] - 2026-12-07
+
+### Fixed
+- **Unique Order Reference Per Order (`posReference`)**:
+  - Added `OfflineQueueRepository.getNextSequenceNumber(sessionId)` and wired it into `CheckoutPaymentScreen` so every new order receives a strictly increasing sequence number instead of reusing `1`.
+- **Readable Bengali Script in Generated PDFs**:
+  - Added `ReceiptPdfService._shapedText` using Flutter's native HarfBuzz/Skia text shaper (`TextPainter` rendered at 3x DPI) for any Bengali store, cashier, customer, product, or payment text so conjuncts and vowel signs render cleanly instead of garbled/detached glyphs.
+- **Repeated PDF Downloads & In-App Download Feedback**:
+  - Added `ReceiptPdfService.resolveUniqueFile` so clicking **PDF** multiple times saves distinct files (`...pdf`, `... (1).pdf`, `... (2).pdf`, etc.) instead of silently overwriting the first file.
+  - Added immediate in-app download progress feedback (`Downloading PDF...` / `পিডিএফ ডাউনলোড হচ্ছে...` SnackBar + `Saving...` button state) in `ReceiptActionBar`.
+
+---
+
 ## [1.0.4] - 2026-12-05
 
 ### Added
@@ -129,6 +142,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Removed the duplicate Point of Sale banner button in the dashboard hero header; POS is cleanly launched via the floating action button.
 - **Tester Credentials**:
   - Pre-filled login credentials updated to `admin` / `admin` for human testing ease.
+
+---
+
+## [1.0.5] - 2026-12-07
+
+### Fixed
+- **Unique Order Reference Per Order (`posReference`)**:
+  - Added `OfflineQueueRepository.getNextSequenceNumber(sessionId)` and wired it into `CheckoutPaymentScreen` so every new order receives a strictly increasing sequence number instead of reusing `1`.
+- **Readable Bengali Script in Generated PDFs**:
+  - Added `ReceiptPdfService._shapedText` using Flutter's native HarfBuzz/Skia text shaper (`TextPainter` rendered at 3x DPI) for any Bengali store, cashier, customer, product, or payment text so conjuncts and vowel signs render cleanly instead of garbled/detached glyphs.
+- **Repeated PDF Downloads & In-App Download Feedback**:
+  - Added `ReceiptPdfService.resolveUniqueFile` so clicking **PDF** multiple times saves distinct files (`...pdf`, `... (1).pdf`, `... (2).pdf`, etc.) instead of silently overwriting the first file.
+  - Added immediate in-app download progress feedback (`Downloading PDF...` / `পিডিএফ ডাউনলোড হচ্ছে...` SnackBar + `Saving...` button state) in `ReceiptActionBar`.
 
 ---
 
