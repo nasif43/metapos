@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.7] - 2026-12-09
+
+### Fixed
+- **Consistent Production Release APK Signing**:
+  - Replaced ephemeral per-runner `debug.keystore` signing on CI with a persistent dedicated MetaPOS release keystore (`CN=MetaPOS BD`) loaded via `android/key.properties` and GitHub Secrets, enabling both v1 and v2 APK signature schemes.
+  - Resolves *"App not installed"* signature mismatch errors across CI releases (`v1.0.7` and all future updates upgrade cleanly in-place).
+  - *Note:* If upgrading from a prior debug-signed build (`v1.0.4`/`v1.0.5`/`v1.0.6`), uninstall the old debug-signed app (and clear file manager Trash) once before installing `v1.0.7`.
+
+---
+
 ## [1.0.6] - 2026-12-09
 
 ### Changed & Fixed
@@ -157,6 +167,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Removed the duplicate Point of Sale banner button in the dashboard hero header; POS is cleanly launched via the floating action button.
 - **Tester Credentials**:
   - Pre-filled login credentials updated to `admin` / `admin` for human testing ease.
+
+---
+
+## [1.0.7] - 2026-12-09
+
+### Fixed
+- **Consistent Production Release APK Signing**:
+  - Replaced ephemeral per-runner `debug.keystore` signing on CI with a persistent dedicated MetaPOS release keystore (`CN=MetaPOS BD`) loaded via `android/key.properties` and GitHub Secrets, enabling both v1 and v2 APK signature schemes.
+  - Resolves *"App not installed"* signature mismatch errors across CI releases (`v1.0.7` and all future updates upgrade cleanly in-place).
+  - *Note:* If upgrading from a prior debug-signed build (`v1.0.4`/`v1.0.5`/`v1.0.6`), uninstall the old debug-signed app (and clear file manager Trash) once before installing `v1.0.7`.
 
 ---
 

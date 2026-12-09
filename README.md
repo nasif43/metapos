@@ -8,7 +8,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.13+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.1+-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![State](https://img.shields.io/badge/State-Riverpod%202.6-black)](https://riverpod.dev)
-[![Release](https://img.shields.io/badge/Release-v1.0.6-emerald)](https://github.com/nasif43/metapos/releases)
+[![Release](https://img.shields.io/badge/Release-v1.0.7-emerald)](https://github.com/nasif43/metapos/releases)
 [![License](https://img.shields.io/badge/License-Proprietary-red)](#)
 
 </div>
