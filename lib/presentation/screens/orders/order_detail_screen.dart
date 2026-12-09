@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/order_model.dart';
+import '../../../data/repositories/order_repository.dart';
 import '../../../providers/return_order_provider.dart';
 import '../../widgets/language_toggle_button.dart';
 import '../../widgets/receipt_action_bar.dart';
@@ -27,14 +28,69 @@ class OrderDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
+  late OrderModel _order;
+
   @override
   void initState() {
     super.initState();
+    _order = widget.order;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final notifier = ref.read(returnOrderProvider.notifier);
       notifier.reset();
-      notifier.initForOrder(widget.order);
+      if (!_order.isRefund) {
+        notifier.initForOrder(_order);
+      }
+      if (_order.lines.any((l) => l.productName.isEmpty && l.id != null)) {
+        _hydrateStubLines();
+      }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant OrderDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.order != oldWidget.order) {
+      _order = widget.order;
+      if (_order.lines.any((l) => l.productName.isEmpty && l.id != null)) {
+        _hydrateStubLines();
+      }
+    }
+  }
+
+  Future<void> _hydrateStubLines() async {
+    final lineIds = _order.lines
+        .where((l) => l.productName.isEmpty && l.id != null)
+        .map((l) => l.id!)
+        .toList();
+    if (lineIds.isEmpty) return;
+
+    try {
+      final fetched =
+          await ref.read(orderRepositoryProvider).fetchOrderLines(lineIds);
+      if (!mounted || fetched.isEmpty) return;
+
+      final byId = <int, OrderLineModel>{
+        for (final line in fetched)
+          if (line.id != null) line.id!: line,
+      };
+      if (byId.isEmpty) return;
+
+      final mergedLines = _order.lines
+          .map((l) =>
+              (l.id != null && byId.containsKey(l.id)) ? byId[l.id!]! : l)
+          .toList();
+
+      setState(() {
+        _order = _order.copyWith(lines: mergedLines);
+      });
+
+      if (!_order.isRefund) {
+        ref.read(returnOrderProvider.notifier).initForOrder(_order);
+      }
+    } catch (_) {
+      // Preserve existing lines if offline or RPC fails.
+    }
   }
 
   void _openReturnSheet() {
@@ -42,7 +98,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => ReturnProcessBottomSheet(order: widget.order),
+      builder: (_) => ReturnProcessBottomSheet(order: _order),
     );
   }
 
@@ -51,7 +107,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     final isBangla = ref.watch(localeProvider).languageCode == 'bn';
     final returnState = ref.watch(returnOrderProvider);
     final hasSelection = returnState.hasSelectedLines;
-    final order = widget.order;
+    final order = _order;
     final dateStr =
         DateFormat('dd MMM yyyy, HH:mm').format(order.createdAt);
 

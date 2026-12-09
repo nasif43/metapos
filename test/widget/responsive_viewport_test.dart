@@ -240,9 +240,8 @@ const sampleDashboard = DashboardModel(
   revenue: 125000.0,
   orders: 45,
   bookCopies: 120,
-  titles: 35,
-  avgBasket: 2777.78,
   discounts: 12500.0,
+  refunds: 1500.0,
   customers: 38,
   booksPerOrder: 2.67,
   hourly: [

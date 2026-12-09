@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.6] - 2026-12-09
+
+### Changed & Fixed
+- **1:1 Odoo Web/Desktop Dashboard Parity (`book.fair.dashboard`)**:
+  - Removed non-Desktop KPIs (**বিক্রিত শিরোনাম / Sold Titles** and **গড় অর্ডার মূল্য / Average Basket**) from dashboard UI, reports, and PDF output.
+  - Reconciled the 7 Desktop KPIs (`আয়`, `অর্ডার`, `বিক্রয়কৃত বই`, `অর্ডার প্রতি বই`, `ছাড়`, `ফেরত`, and `ক্যাটালগ বই`) against `get_dashboard_data` and removed the hardcoded `121` catalog fallback.
+  - Replaced **ঘন্টা প্রতি বিক্রয়** (Hourly Sales) chart with **দৈনিক আয়** (Daily Income) alongside Hourly Orders.
+  - Added **Counter-Wise Filtering (`সকল কাউন্টার` / single / multi-counter)** via `book.fair.dashboard.get_filters` and matched Desktop date presets (`আজ`, `গতকাল`, `৭ দিন`, `৩০ দিন`, `এই মাস`, `এই বছর`, custom) using explicit `Asia/Dhaka` (UTC+6) calendar bounds and filter-keyed caching.
+- **Sales / Order Report Print, Itemized Book List & Android Public Downloads PDF**:
+  - Fixed **Report Print (`রিপোর্ট প্রিন্ট`)** button in `SalesReportSheet` to print directly via Android's native print spooler (`Printing.layoutPdf`).
+  - Added full itemized **Sold Books + Quantities (`বই লিস্ট + পরিমান`)** from `book.sale.report.formatted_read_group` into `SalesReportSheet`, report copy text, print, and A4 PDF export (plus hydrated stub order lines in past Order Detail).
+  - Implemented Android `MediaStore.Downloads` native MethodChannel (`MainActivity.kt`) so exported PDFs appear visibly inside the device's public **Downloads** app on Android 11–17 (`targetSdk = 36`).
+
+---
+
 ## [1.0.5] - 2026-12-07
 
 ### Fixed
@@ -142,6 +157,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Removed the duplicate Point of Sale banner button in the dashboard hero header; POS is cleanly launched via the floating action button.
 - **Tester Credentials**:
   - Pre-filled login credentials updated to `admin` / `admin` for human testing ease.
+
+---
+
+## [1.0.6] - 2026-12-09
+
+### Changed & Fixed
+- **1:1 Odoo Web/Desktop Dashboard Parity (`book.fair.dashboard`)**:
+  - Removed non-Desktop KPIs (**বিক্রিত শিরোনাম / Sold Titles** and **গড় অর্ডার মূল্য / Average Basket**) from dashboard UI, reports, and PDF output.
+  - Reconciled the 7 Desktop KPIs (`আয়`, `অর্ডার`, `বিক্রয়কৃত বই`, `অর্ডার প্রতি বই`, `ছাড়`, `ফেরত`, and `ক্যাটালগ বই`) against `get_dashboard_data` and removed the hardcoded `121` catalog fallback.
+  - Replaced **ঘন্টা প্রতি বিক্রয়** (Hourly Sales) chart with **দৈনিক আয়** (Daily Income) alongside Hourly Orders.
+  - Added **Counter-Wise Filtering (`সকল কাউন্টার` / single / multi-counter)** via `book.fair.dashboard.get_filters` and matched Desktop date presets (`আজ`, `গতকাল`, `৭ দিন`, `৩০ দিন`, `এই মাস`, `এই বছর`, custom) using explicit `Asia/Dhaka` (UTC+6) calendar bounds and filter-keyed caching.
+- **Sales / Order Report Print, Itemized Book List & Android Public Downloads PDF**:
+  - Fixed **Report Print (`রিপোর্ট প্রিন্ট`)** button in `SalesReportSheet` to print directly via Android's native print spooler (`Printing.layoutPdf`).
+  - Added full itemized **Sold Books + Quantities (`বই লিস্ট + পরিমান`)** from `book.sale.report.formatted_read_group` into `SalesReportSheet`, report copy text, print, and A4 PDF export (plus hydrated stub order lines in past Order Detail).
+  - Implemented Android `MediaStore.Downloads` native MethodChannel (`MainActivity.kt`) so exported PDFs appear visibly inside the device's public **Downloads** app on Android 11–17 (`targetSdk = 36`).
 
 ---
 

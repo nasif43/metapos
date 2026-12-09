@@ -8,7 +8,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.13+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.1+-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![State](https://img.shields.io/badge/State-Riverpod%202.6-black)](https://riverpod.dev)
-[![Release](https://img.shields.io/badge/Release-v1.0.5-emerald)](https://github.com/nasif43/metapos/releases)
+[![Release](https://img.shields.io/badge/Release-v1.0.6-emerald)](https://github.com/nasif43/metapos/releases)
 [![License](https://img.shields.io/badge/License-Proprietary-red)](#)
 
 </div>
@@ -41,10 +41,11 @@ The application features full bilingual localization (**Bengali & English**), co
 - Modal return bottom sheet with quantity steppers and payout tender selection (Cash, Bank, bKash).
 - Synchronous reverse stock moves and cloud refund voucher generation (`OrderSuccessReceiptScreen`).
 
-### 📊 Live Interactive Dashboard
-- 8 tappable KPI cards with drill-down bottom sheets for payment breakdowns, top-selling titles, genre analytics, and session telemetry.
-- Hourly sales and order volume histograms.
-- Real-time session monitoring with active cashier and float tracking.
+### 📊 Live Interactive Dashboard (Odoo Web Parity)
+- 7 Desktop-reconciled KPI cards (`আয়`, `অর্ডার`, `বিক্রয়কৃত বই`, `অর্ডার প্রতি বই`, `ছাড়`, `ফেরত`, `ক্যাটালগ বই`) with drill-down bottom sheets and live Odoo session telemetry.
+- **Counter-Wise Filtering:** Single, multi-counter, and all-counter selection (`pos.config`) plus Desktop date presets (`আজ`, `গতকাল`, `৭ দিন`, `৩০ দিন`, `এই মাস`, `এই বছর`, custom range) synced to `Asia/Dhaka`.
+- **দৈনিক আয়** (Daily Income) and **ঘণ্টা প্রতি অর্ডার** (Hourly Orders) charts.
+- **Sales Report (`SalesReportSheet`):** Full itemized sold book list + quantities (`বই লিস্ট + পরিমান`), native OS Report Print, Share, and public `MediaStore` PDF download.
 
 ### 🖨️ Receipt Printing, Sharing & PDF Download
 - Thermal receipt preview (32-column roll) with custom Bengali typography for sales receipts and refund vouchers.

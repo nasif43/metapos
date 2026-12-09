@@ -283,10 +283,54 @@ class OrderRepositoryImpl implements OrderRepository {
       return dateB.compareTo(dateA);
     });
 
-    if (limit > 0 && result.length > limit) {
-      return result.sublist(0, limit);
+    final limited = (limit > 0 && result.length > limit)
+        ? result.sublist(0, limit)
+        : result;
+
+    // Batch-hydrate stub order lines (empty productName with valid remote ID)
+    final Set<int> stubIds = {};
+    for (final order in limited) {
+      if (order.lines.isNotEmpty &&
+          order.lines.any((l) => l.productName.isEmpty && l.id != null)) {
+        for (final line in order.lines) {
+          if (line.productName.isEmpty && line.id != null) {
+            stubIds.add(line.id!);
+          }
+        }
+      }
     }
-    return result;
+
+    if (stubIds.isEmpty) {
+      return limited;
+    }
+
+    try {
+      final hydratedLines = await fetchOrderLines(stubIds.toList());
+      if (hydratedLines.isEmpty) {
+        return limited;
+      }
+
+      final Map<int, OrderLineModel> hydratedById = {
+        for (final line in hydratedLines)
+          if (line.id != null) line.id!: line,
+      };
+
+      return limited.map((order) {
+        if (order.lines.isEmpty ||
+            !order.lines.any((l) => l.productName.isEmpty && l.id != null)) {
+          return order;
+        }
+        final updatedLines = order.lines.map((line) {
+          if (line.productName.isEmpty && line.id != null) {
+            return hydratedById[line.id!] ?? line;
+          }
+          return line;
+        }).toList();
+        return order.copyWith(lines: updatedLines);
+      }).toList();
+    } catch (_) {
+      return limited;
+    }
   }
 
   @override

@@ -40,5 +40,5 @@ jobs:
       - name: Run static analysis
         run: flutter analyze --no-fatal-infos
 
-      - name: Run unit tests
-        run: flutter test test/unit/
+      - name: Run unit and widget tests
+        run: flutter test test/unit/ test/widget/responsive_viewport_test.dart

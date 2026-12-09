@@ -1,10 +1,188 @@
+/// Preset date ranges matching Odoo 19 `book_fair_pos` desktop dashboard.
+enum DashboardPeriodPreset {
+  today,
+  yesterday,
+  sevenDays,
+  thirtyDays,
+  thisMonth,
+  thisYear,
+  custom,
+}
+
+/// Active date window metadata returned by `book.fair.dashboard.get_dashboard_data`.
+class DashboardPeriod {
+  final String from;
+  final String to;
+  final int days;
+
+  const DashboardPeriod({
+    required this.from,
+    required this.to,
+    required this.days,
+  });
+
+  factory DashboardPeriod.fromJson(Map<String, dynamic> json) {
+    return DashboardPeriod(
+      from: (json['from'] ?? '').toString(),
+      to: (json['to'] ?? '').toString(),
+      days: (json['days'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'from': from,
+        'to': to,
+        'days': days,
+      };
+}
+
+/// POS counter / register option returned by `book.fair.dashboard.get_filters`.
+class DashboardCounterOption {
+  final int id;
+  final String name;
+
+  const DashboardCounterOption({
+    required this.id,
+    required this.name,
+  });
+
+  factory DashboardCounterOption.fromJson(Map<String, dynamic> json) {
+    return DashboardCounterOption(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DashboardCounterOption &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
+}
+
+/// Filter metadata returned by `book.fair.dashboard.get_filters`.
+class DashboardFilters {
+  final List<DashboardCounterOption> configs;
+  final String currencySymbol;
+
+  const DashboardFilters({
+    this.configs = const [],
+    this.currencySymbol = '৳',
+  });
+
+  factory DashboardFilters.fromJson(Map<String, dynamic> json) {
+    final List<DashboardCounterOption> parsedConfigs = [];
+    final rawConfigs = json['configs'];
+    if (rawConfigs is List) {
+      for (final item in rawConfigs) {
+        if (item is Map) {
+          parsedConfigs.add(
+            DashboardCounterOption.fromJson(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+
+    String symbol = '৳';
+    final rawCurrency = json['currency'];
+    if (rawCurrency is Map && rawCurrency['symbol'] != null) {
+      final s = rawCurrency['symbol'].toString();
+      if (s.isNotEmpty) symbol = s;
+    }
+
+    return DashboardFilters(
+      configs: parsedConfigs,
+      currencySymbol: symbol,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'configs': configs.map((c) => c.toJson()).toList(),
+        'currency': {'symbol': currencySymbol},
+      };
+}
+
+/// Sold book line item aggregated from Odoo `book.sale.report`.
+class SoldBookItem {
+  final int productTmplId;
+  final String name;
+  final double qty;
+  final double revenue;
+
+  const SoldBookItem({
+    required this.productTmplId,
+    required this.name,
+    required this.qty,
+    required this.revenue,
+  });
+
+  factory SoldBookItem.fromFormattedReadGroup(Map<String, dynamic> json) {
+    int tmplId = 0;
+    String title = '';
+    final rawTmpl = json['product_tmpl_id'];
+    if (rawTmpl is List && rawTmpl.isNotEmpty) {
+      tmplId = (rawTmpl[0] as num?)?.toInt() ?? 0;
+      if (rawTmpl.length > 1 && rawTmpl[1] != null) {
+        title = rawTmpl[1].toString();
+      }
+    } else if (rawTmpl is num) {
+      tmplId = rawTmpl.toInt();
+      title = (json['name'] ?? '').toString();
+    } else {
+      title = (json['name'] ?? '').toString();
+    }
+
+    final qty = ((json['qty:sum'] ?? json['qty']) as num?)?.toDouble() ?? 0.0;
+    final revenue = ((json['price_total:sum'] ??
+                json['price_total'] ??
+                json['revenue']) as num?)
+            ?.toDouble() ??
+        0.0;
+
+    return SoldBookItem(
+      productTmplId: tmplId,
+      name: title,
+      qty: qty,
+      revenue: revenue,
+    );
+  }
+
+  factory SoldBookItem.fromJson(Map<String, dynamic> json) {
+    if (json['product_tmpl_id'] is List || json.containsKey('qty:sum')) {
+      return SoldBookItem.fromFormattedReadGroup(json);
+    }
+    return SoldBookItem(
+      productTmplId: (json['product_tmpl_id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] ?? '').toString(),
+      qty: (json['qty'] as num?)?.toDouble() ?? 0.0,
+      revenue: (json['revenue'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'product_tmpl_id': productTmplId,
+        'name': name,
+        'qty': qty,
+        'revenue': revenue,
+      };
+}
+
 /// Dashboard model representing metrics returned by Odoo 19 `book.fair.dashboard`.
 class DashboardModel {
+  final DashboardPeriod? period;
   final double revenue;
   final int orders;
   final int bookCopies;
-  final int titles;
-  final double avgBasket;
   final double discounts;
   final int customers;
   final double booksPerOrder;
@@ -22,15 +200,13 @@ class DashboardModel {
   final List<DashboardSessionStat> sessions;
   final double previousRevenue;
   final int previousOrders;
-  final double previousAvgBasket;
   final double previousDiscounts;
 
   const DashboardModel({
+    this.period,
     required this.revenue,
     required this.orders,
     required this.bookCopies,
-    required this.titles,
-    required this.avgBasket,
     required this.discounts,
     required this.customers,
     required this.booksPerOrder,
@@ -46,21 +222,31 @@ class DashboardModel {
     this.sessions = const [],
     this.previousRevenue = 0.0,
     this.previousOrders = 0,
-    this.previousAvgBasket = 0.0,
     this.previousDiscounts = 0.0,
   });
 
   factory DashboardModel.fromJson(Map<String, dynamic> json) {
-    final kpis = (json['kpis'] as Map<String, dynamic>?) ?? {};
-    final previous = (json['previous'] as Map<String, dynamic>?) ?? {};
-    final catalogue = (json['catalogue'] as Map<String, dynamic>?) ?? {};
+    final rawPeriod = json['period'];
+    final DashboardPeriod? parsedPeriod = rawPeriod is Map
+        ? DashboardPeriod.fromJson(Map<String, dynamic>.from(rawPeriod))
+        : null;
+
+    final kpis = json['kpis'] is Map
+        ? Map<String, dynamic>.from(json['kpis'] as Map)
+        : <String, dynamic>{};
+    final previous = json['previous'] is Map
+        ? Map<String, dynamic>.from(json['previous'] as Map)
+        : <String, dynamic>{};
+    final catalogue = json['catalogue'] is Map
+        ? Map<String, dynamic>.from(json['catalogue'] as Map)
+        : <String, dynamic>{};
 
     final rawHourly = json['hourly'];
     final List<HourlyStat> parsedHourly = [];
     if (rawHourly is List) {
       for (final item in rawHourly) {
-        if (item is Map<String, dynamic>) {
-          parsedHourly.add(HourlyStat.fromJson(item));
+        if (item is Map) {
+          parsedHourly.add(HourlyStat.fromJson(Map<String, dynamic>.from(item)));
         }
       }
     }
@@ -69,8 +255,8 @@ class DashboardModel {
     final List<DailyStat> parsedDaily = [];
     if (rawDaily is List) {
       for (final item in rawDaily) {
-        if (item is Map<String, dynamic>) {
-          parsedDaily.add(DailyStat.fromJson(item));
+        if (item is Map) {
+          parsedDaily.add(DailyStat.fromJson(Map<String, dynamic>.from(item)));
         }
       }
     }
@@ -79,8 +265,9 @@ class DashboardModel {
     final List<DashboardPaymentStat> parsedPayments = [];
     if (rawPayments is List) {
       for (final item in rawPayments) {
-        if (item is Map<String, dynamic>) {
-          parsedPayments.add(DashboardPaymentStat.fromJson(item));
+        if (item is Map) {
+          parsedPayments
+              .add(DashboardPaymentStat.fromJson(Map<String, dynamic>.from(item)));
         }
       }
     }
@@ -89,8 +276,9 @@ class DashboardModel {
     final List<DashboardTopTitle> parsedTopTitles = [];
     if (rawTopTitles is List) {
       for (final item in rawTopTitles) {
-        if (item is Map<String, dynamic>) {
-          parsedTopTitles.add(DashboardTopTitle.fromJson(item));
+        if (item is Map) {
+          parsedTopTitles
+              .add(DashboardTopTitle.fromJson(Map<String, dynamic>.from(item)));
         }
       }
     }
@@ -99,8 +287,9 @@ class DashboardModel {
     final List<DashboardGenreStat> parsedGenres = [];
     if (rawGenres is List) {
       for (final item in rawGenres) {
-        if (item is Map<String, dynamic>) {
-          parsedGenres.add(DashboardGenreStat.fromJson(item));
+        if (item is Map) {
+          parsedGenres
+              .add(DashboardGenreStat.fromJson(Map<String, dynamic>.from(item)));
         }
       }
     }
@@ -109,20 +298,18 @@ class DashboardModel {
     final List<DashboardSessionStat> parsedSessions = [];
     if (rawSessions is List) {
       for (final item in rawSessions) {
-        if (item is Map<String, dynamic>) {
-          parsedSessions.add(DashboardSessionStat.fromJson(item));
+        if (item is Map) {
+          parsedSessions
+              .add(DashboardSessionStat.fromJson(Map<String, dynamic>.from(item)));
         }
       }
     }
 
     return DashboardModel(
+      period: parsedPeriod,
       revenue: (kpis['revenue'] as num?)?.toDouble() ?? 0.0,
       orders: (kpis['orders'] as num?)?.toInt() ?? 0,
-      bookCopies: (kpis['book_copies'] as num?)?.toInt() ??
-          (kpis['copies'] as num?)?.toInt() ??
-          0,
-      titles: (kpis['titles'] as num?)?.toInt() ?? 0,
-      avgBasket: (kpis['avg_basket'] as num?)?.toDouble() ?? 0.0,
+      bookCopies: (kpis['book_copies'] as num?)?.round() ?? 0,
       discounts: (kpis['discounts'] as num?)?.toDouble() ?? 0.0,
       customers: (kpis['customers'] as num?)?.toInt() ?? 0,
       booksPerOrder: (kpis['books_per_order'] as num?)?.toDouble() ?? 0.0,
@@ -138,18 +325,16 @@ class DashboardModel {
       sessions: parsedSessions,
       previousRevenue: (previous['revenue'] as num?)?.toDouble() ?? 0.0,
       previousOrders: (previous['orders'] as num?)?.toInt() ?? 0,
-      previousAvgBasket: (previous['avg_basket'] as num?)?.toDouble() ?? 0.0,
       previousDiscounts: (previous['discounts'] as num?)?.toDouble() ?? 0.0,
     );
   }
 
   factory DashboardModel.empty() {
     return const DashboardModel(
+      period: null,
       revenue: 0.0,
       orders: 0,
       bookCopies: 0,
-      titles: 0,
-      avgBasket: 0.0,
       discounts: 0.0,
       customers: 0,
       booksPerOrder: 0.0,
@@ -165,18 +350,16 @@ class DashboardModel {
       sessions: [],
       previousRevenue: 0.0,
       previousOrders: 0,
-      previousAvgBasket: 0.0,
       previousDiscounts: 0.0,
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
+      'period': period?.toJson(),
       'revenue': revenue,
       'orders': orders,
       'book_copies': bookCopies,
-      'titles': titles,
-      'avg_basket': avgBasket,
       'discounts': discounts,
       'customers': customers,
       'books_per_order': booksPerOrder,
@@ -192,7 +375,6 @@ class DashboardModel {
       'sessions': sessions.map((s) => s.toJson()).toList(),
       'previous_revenue': previousRevenue,
       'previous_orders': previousOrders,
-      'previous_avg_basket': previousAvgBasket,
       'previous_discounts': previousDiscounts,
     };
   }

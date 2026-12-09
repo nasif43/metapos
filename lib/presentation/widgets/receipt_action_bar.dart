@@ -115,7 +115,8 @@ class _ReceiptActionBarState extends State<ReceiptActionBar> {
         );
         if (!mounted) return;
         final fileName = p.basename(savedPath);
-        final inDownloads = savedPath.contains('/Download');
+        final inDownloads =
+            savedPath.contains('Download') || savedPath.startsWith('content://');
         final locationLabel = inDownloads
             ? (widget.isBangla ? 'Downloads ফোল্ডারে সংরক্ষিত হয়েছে' : 'Saved to Downloads')
             : (widget.isBangla ? 'অ্যাপ ডকুমেন্টসে সংরক্ষিত হয়েছে' : 'Saved to App Documents');
