@@ -261,6 +261,28 @@ class _OrderHeaderCard extends StatelessWidget {
             value: 'Administrator',
           ),
           const Divider(height: AppSpacing.md, color: AppColors.border),
+          if (!order.isRefund && order.totalDiscountAmount > 0) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  isBangla ? 'মোট ছাড়' : 'Total Discount',
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: AppColors.statusOutOfStock,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  CurrencyFormatter.formatBDTSigned(-order.totalDiscountAmount),
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: AppColors.statusOutOfStock,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+          ],
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

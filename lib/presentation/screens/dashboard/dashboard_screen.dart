@@ -912,7 +912,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       ),
       _KpiData(
         title: isBangla ? 'অর্ডার প্রতি বই' : 'Books per Order',
-        value: data.booksPerOrder.toStringAsFixed(2),
+        value: CurrencyFormatter.formatDecimal(data.booksPerOrder),
         subtitle: isBangla ? 'গড় অর্ডার অনুপাত ›' : 'Avg per order ›',
         icon: Icons.library_books_rounded,
         accentColor: const Color(0xFF0891B2),
@@ -1362,7 +1362,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         children: [
           _buildMetricRow(
             isBangla ? 'অর্ডার প্রতি বই' : 'Books per Order',
-            data.booksPerOrder.toStringAsFixed(2),
+            CurrencyFormatter.formatDecimal(data.booksPerOrder),
             isBold: true,
             color: const Color(0xFF0891B2),
           ),

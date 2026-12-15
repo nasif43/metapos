@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -33,25 +34,80 @@ class CartOrderScreen extends ConsumerStatefulWidget {
 }
 
 class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
-  /// Opens dialog to customize an individual line-item discount
+  final TextEditingController _fixedDiscountController = TextEditingController();
+  final FocusNode _fixedDiscountFocusNode = FocusNode();
+  String? _lastSyncedCartId;
+
+  @override
+  void dispose() {
+    _fixedDiscountController.dispose();
+    _fixedDiscountFocusNode.dispose();
+    super.dispose();
+  }
+
+  /// Synchronizes the inline fixed BDT discount text field ONLY when switching carts
+  /// or when the field is unfocused (never while the user is typing, preventing cursor
+  /// jumps and number scrambling — BUG-018).
+  void _syncFixedDiscountController(CartState cartState) {
+    final switchedCart = _lastSyncedCartId != cartState.activeCartId;
+    if (switchedCart) {
+      _lastSyncedCartId = cartState.activeCartId;
+    }
+
+    if (!switchedCart && _fixedDiscountFocusNode.hasFocus) {
+      return;
+    }
+
+    final expected = cartState.discountType == DiscountType.fixed &&
+            cartState.fixedDiscountAmount > 0
+        ? (cartState.fixedDiscountAmount ==
+                cartState.fixedDiscountAmount.roundToDouble()
+            ? cartState.fixedDiscountAmount.toInt().toString()
+            : CurrencyFormatter.formatDecimal(cartState.fixedDiscountAmount))
+        : '';
+
+    if (_fixedDiscountController.text != expected) {
+      _fixedDiscountController.value = TextEditingValue(
+        text: expected,
+        selection: TextSelection.collapsed(offset: expected.length),
+      );
+    }
+  }
+
+  /// Opens dialog to customize an individual line-item discount (% or fixed BDT).
   void _showLineDiscountDialog(CartItemModel item) {
     final title = item.product.displayName.isNotEmpty
         ? item.product.displayName
         : item.product.name;
     final price = item.product.listPrice;
-    final currentDisc = item.discount;
-    double tempDisc = currentDisc;
+    final lineGross = item.lineGross;
+    final isBangla = ref.read(localeProvider).languageCode == 'bn';
+
+    bool isFixedMode = item.fixedDiscountAmount != null &&
+        item.fixedDiscountAmount! > 0;
+    double tempDiscPct = item.discount;
+    double tempFixedBdt = item.fixedDiscountAmount ?? 0.0;
+
     final odooDiscount =
         ref.read(sessionProvider).selectedConfig?.discountPc ?? 0.0;
     final List<double> presetList = [0.0];
     if (odooDiscount > 0.0 && !presetList.contains(odooDiscount)) {
       presetList.add(odooDiscount);
     }
-    final textController = TextEditingController(
-      text: currentDisc == currentDisc.roundToDouble()
-          ? currentDisc.toInt().toString()
-          : currentDisc.toString(),
-    );
+
+    String initialText;
+    if (isFixedMode) {
+      initialText = tempFixedBdt == tempFixedBdt.roundToDouble()
+          ? tempFixedBdt.toInt().toString()
+          : CurrencyFormatter.formatDecimal(tempFixedBdt);
+    } else if (tempDiscPct > 0) {
+      initialText = tempDiscPct == tempDiscPct.roundToDouble()
+          ? tempDiscPct.toInt().toString()
+          : CurrencyFormatter.formatDecimal(tempDiscPct);
+    } else {
+      initialText = '';
+    }
+    final textController = TextEditingController(text: initialText);
 
     showModalBottomSheet<void>(
       context: context,
@@ -62,9 +118,16 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final discFactor = 1.0 - (tempDisc / 100.0);
-            final discountedUnitPrice = price * discFactor;
-            final savingsPerUnit = price - discountedUnitPrice;
+            final double savingsTotal = isFixedMode
+                ? tempFixedBdt.clamp(0.0, lineGross)
+                : lineGross * (tempDiscPct / 100.0);
+            final double netLineTotal =
+                (lineGross - savingsTotal).clamp(0.0, double.infinity);
+            final double discountedUnitPrice =
+                item.qty > 0 ? netLineTotal / item.qty : price;
+            final double savingsPerUnit =
+                (price - discountedUnitPrice).clamp(0.0, price);
+            final bool hasDiscount = savingsTotal > 0;
 
             return Padding(
               padding: EdgeInsets.only(
@@ -82,9 +145,7 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        ref.read(localeProvider).languageCode == 'bn'
-                            ? 'বইয়ের ছাড়'
-                            : 'Line Discount',
+                        isBangla ? 'বইয়ের ছাড়' : 'Line Discount',
                         style: AppTypography.heading2.copyWith(fontSize: 18),
                       ),
                       IconButton(
@@ -116,17 +177,17 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                             Text(
                               CurrencyFormatter.formatBDT(price),
                               style: AppTypography.bodyMedium.copyWith(
-                                decoration: tempDisc > 0
+                                decoration: hasDiscount
                                     ? TextDecoration.lineThrough
                                     : null,
-                                color: tempDisc > 0
+                                color: hasDiscount
                                     ? AppColors.textMuted
                                     : AppColors.textPrimary,
                               ),
                             ),
                           ],
                         ),
-                        if (tempDisc > 0) ...[
+                        if (hasDiscount) ...[
                           const Icon(Icons.arrow_forward_rounded,
                               color: AppColors.emerald, size: 20),
                           Column(
@@ -148,57 +209,128 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  Text(
-                    ref.read(localeProvider).languageCode == 'bn'
-                        ? 'ছাড়ের হার বেছে নিন:'
-                        : 'Select Discount %:',
-                    style: AppTypography.caption.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: presetList.map((p) {
-                        final isSel = (tempDisc - p).abs() < 0.01;
-                        final label = p == 0.0
-                            ? (ref.read(localeProvider).languageCode == 'bn'
-                                ? 'ছাড় নেই'
-                                : 'No Disc')
-                            : '${p == p.roundToDouble() ? p.toInt() : p}%';
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            showCheckmark: false,
-                            label: Text(label),
-                            selected: isSel,
-                            selectedColor: AppColors.mint,
-                            backgroundColor: Colors.transparent,
-                            side: BorderSide(
-                              color: isSel ? AppColors.emerald : AppColors.border,
-                              width: isSel ? 1.5 : 1.0,
-                            ),
-                            labelStyle: TextStyle(
-                              color: isSel
-                                  ? AppColors.emeraldDark
-                                  : AppColors.textPrimary,
-                              fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
-                              fontSize: 12,
-                            ),
-                            onSelected: (val) {
-                              if (val) {
-                                setModalState(() {
-                                  tempDisc = p;
-                                  textController.text = p == p.roundToDouble()
-                                      ? p.toInt().toString()
-                                      : p.toString();
-                                });
-                              }
-                            },
+                  // Mode switcher: Percentage (%) vs Fixed Amount (৳)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          label: Center(
+                            child: Text(isBangla ? 'শতাংশ (%)' : 'Percent (%)'),
                           ),
-                        );
-                      }).toList(),
-                    ),
+                          selected: !isFixedMode,
+                          selectedColor: AppColors.mint,
+                          onSelected: (sel) {
+                            if (sel && isFixedMode) {
+                              setModalState(() {
+                                isFixedMode = false;
+                                final txt = tempDiscPct > 0
+                                    ? (tempDiscPct == tempDiscPct.roundToDouble()
+                                        ? tempDiscPct.toInt().toString()
+                                        : CurrencyFormatter.formatDecimal(
+                                            tempDiscPct))
+                                    : '';
+                                textController.value = TextEditingValue(
+                                  text: txt,
+                                  selection:
+                                      TextSelection.collapsed(offset: txt.length),
+                                );
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          label: Center(
+                            child: Text(
+                              isBangla ? 'নির্দিষ্ট টাকা (৳)' : 'Fixed Amount (৳)',
+                            ),
+                          ),
+                          selected: isFixedMode,
+                          selectedColor: AppColors.mint,
+                          onSelected: (sel) {
+                            if (sel && !isFixedMode) {
+                              setModalState(() {
+                                isFixedMode = true;
+                                final txt = tempFixedBdt > 0
+                                    ? (tempFixedBdt == tempFixedBdt.roundToDouble()
+                                        ? tempFixedBdt.toInt().toString()
+                                        : CurrencyFormatter.formatDecimal(
+                                            tempFixedBdt))
+                                    : '';
+                                textController.value = TextEditingValue(
+                                  text: txt,
+                                  selection:
+                                      TextSelection.collapsed(offset: txt.length),
+                                );
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ],
                   ),
+                  if (!isFixedMode) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      isBangla ? 'ছাড়ের হার বেছে নিন:' : 'Select Discount %:',
+                      style: AppTypography.caption
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: presetList.map((p) {
+                          final isSel = (tempDiscPct - p).abs() < 0.01;
+                          final label = p == 0.0
+                              ? (isBangla ? 'ছাড় নেই' : 'No Disc')
+                              : '${p == p.roundToDouble() ? p.toInt() : p}%';
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              showCheckmark: false,
+                              label: Text(label),
+                              selected: isSel,
+                              selectedColor: AppColors.mint,
+                              backgroundColor: Colors.transparent,
+                              side: BorderSide(
+                                color:
+                                    isSel ? AppColors.emerald : AppColors.border,
+                                width: isSel ? 1.5 : 1.0,
+                              ),
+                              labelStyle: TextStyle(
+                                color: isSel
+                                    ? AppColors.emeraldDark
+                                    : AppColors.textPrimary,
+                                fontWeight:
+                                    isSel ? FontWeight.w700 : FontWeight.w500,
+                                fontSize: 12,
+                              ),
+                              onSelected: (val) {
+                                if (val) {
+                                  setModalState(() {
+                                    tempDiscPct = p;
+                                    final txt = p == p.roundToDouble()
+                                        ? p.toInt().toString()
+                                        : p.toString();
+                                    textController.value = TextEditingValue(
+                                      text: txt,
+                                      selection: TextSelection.collapsed(
+                                          offset: txt.length),
+                                    );
+                                  });
+                                }
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.sm),
                   Row(
                     children: [
@@ -207,11 +339,21 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                           controller: textController,
                           keyboardType:
                               const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[0-9০-৯.]'),
+                            ),
+                          ],
                           decoration: InputDecoration(
-                            labelText: ref.read(localeProvider).languageCode == 'bn'
-                                ? 'কাস্টম ছাড়ের হার'
-                                : 'Custom Discount %',
-                            suffixText: '%',
+                            labelText: isFixedMode
+                                ? (isBangla
+                                    ? 'নির্দিষ্ট ছাড় (টাকা)'
+                                    : 'Fixed Discount (BDT)')
+                                : (isBangla
+                                    ? 'কাস্টম ছাড়ের হার'
+                                    : 'Custom Discount %'),
+                            prefixText: isFixedMode ? '৳ ' : null,
+                            suffixText: isFixedMode ? null : '%',
                             border: const OutlineInputBorder(),
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -219,9 +361,15 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                             ),
                           ),
                           onChanged: (val) {
-                            final parsed = double.tryParse(val) ?? 0.0;
+                            final normalized =
+                                CurrencyFormatter.normalizeNumberInput(val);
+                            final parsed = double.tryParse(normalized) ?? 0.0;
                             setModalState(() {
-                              tempDisc = parsed.clamp(0.0, 100.0);
+                              if (isFixedMode) {
+                                tempFixedBdt = parsed.clamp(0.0, lineGross);
+                              } else {
+                                tempDiscPct = parsed.clamp(0.0, 100.0);
+                              }
                             });
                           },
                         ),
@@ -237,20 +385,27 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                           ),
                         ),
                         onPressed: () {
-                          ref
-                              .read(cartProvider.notifier)
-                              .setLineDiscount(item.product.id, tempDisc);
+                          if (isFixedMode) {
+                            ref
+                                .read(cartProvider.notifier)
+                                .setLineFixedDiscount(
+                                    item.product.id, tempFixedBdt);
+                          } else {
+                            ref
+                                .read(cartProvider.notifier)
+                                .setLineDiscount(item.product.id, tempDiscPct);
+                          }
                           Navigator.pop(context);
                         },
                         child: const Text('প্রয়োগ করুন'),
                       ),
                     ],
                   ),
-                  if (tempDisc > 0)
+                  if (hasDiscount)
                     Padding(
                       padding: const EdgeInsets.only(top: 8.0),
                       child: Text(
-                        '✓ প্রতি কপিতে সাশ্রয়: ${CurrencyFormatter.formatBDT(savingsPerUnit)}',
+                        '✓ প্রতি কপিতে সাশ্রয়: ${CurrencyFormatter.formatBDT(savingsPerUnit)} (মোট: ${CurrencyFormatter.formatBDT(savingsTotal)})',
                         style: AppTypography.captionBengali.copyWith(
                           color: AppColors.emeraldDark,
                           fontWeight: FontWeight.w600,
@@ -264,7 +419,7 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
         },
         );
       },
-    );
+    ).whenComplete(textController.dispose);
   }
 
   /// Opens custom global discount dialog
@@ -335,6 +490,8 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
     final cartNotifier = ref.read(cartProvider.notifier);
     final sessionState = ref.watch(sessionProvider);
     final odooDiscount = sessionState.selectedConfig?.discountPc ?? 0.0;
+
+    _syncFixedDiscountController(cartState);
 
     final isBangla = ref.watch(localeProvider).languageCode == 'bn';
     final customerDisplayName = cartState.customer != null
@@ -420,6 +577,54 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
               ],
             ),
           ),
+
+          // Active Replacement Customer Account Credit Strip (BUG-017)
+          if (cartState.hasReplacementCredit)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.xs + 2,
+              ),
+              decoration: const BoxDecoration(
+                color: AppColors.mint,
+                border: Border(
+                  bottom: BorderSide(color: AppColors.emerald, width: 1),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.account_balance_wallet_rounded,
+                    color: AppColors.emeraldDark,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isBangla
+                          ? 'স্বয়ংক্রিয় পরিবর্তন ক্রেডিট: ${CurrencyFormatter.formatBDT(cartState.replacementCreditAmount)} (চেকআউটে বাদ যাবে)'
+                          : 'Auto Replacement Credit: ${CurrencyFormatter.formatBDT(cartState.replacementCreditAmount)} (applied at checkout)',
+                      style: AppTypography.captionBengali.copyWith(
+                        color: AppColors.emeraldDark,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => cartNotifier.clearReplacementCredit(),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: AppColors.emeraldDark,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           // Item List Header with Count & Scroll Cue
           if (cartState.items.isNotEmpty)
@@ -685,9 +890,12 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                                             ),
                                             const SizedBox(width: 3),
                                             Text(
-                                              discount > 0
-                                                  ? '${discount.toInt()}% ছাড়'
-                                                  : '+ ছাড়',
+                                              item.fixedDiscountAmount != null &&
+                                                      item.fixedDiscountAmount! > 0
+                                                  ? '-${CurrencyFormatter.formatBDT(item.fixedDiscountAmount!)}'
+                                                  : (discount > 0
+                                                      ? '${discount.round()}% ছাড়'
+                                                      : '+ ছাড়'),
                                               style: AppTypography.captionBengali.copyWith(
                                                 fontSize: 10,
                                                 fontWeight: FontWeight.w700,
@@ -786,7 +994,7 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                 ),
           ),
 
-          // Fair / Global Discount Bar (Synchronized dynamically with Odoo backend pos.config)
+          // Fair / Global Discount Bar (Percentage presets + clean inline Fixed BDT input — BUG-018)
           if (cartState.items.isNotEmpty)
             Container(
               padding: const EdgeInsets.symmetric(
@@ -794,114 +1002,228 @@ class _CartOrderScreenState extends ConsumerState<CartOrderScreen> {
                 vertical: AppSpacing.xs,
               ),
               color: AppColors.surface,
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    isBangla ? 'মেলা ছাড়:' : 'Fair Discount:',
-                    style: AppTypography.caption.copyWith(fontWeight: FontWeight.w700),
+                  Row(
+                    children: [
+                      Text(
+                        isBangla ? 'মেলা ছাড়:' : 'Fair Discount:',
+                        style: AppTypography.caption
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              ...() {
+                                final List<double> discountList = [0.0];
+                                if (odooDiscount > 0.0 &&
+                                    !discountList.contains(odooDiscount)) {
+                                  discountList.add(odooDiscount);
+                                }
+
+                                return discountList.map((pct) {
+                                  final isSelected =
+                                      cartState.discountType ==
+                                              DiscountType.percent &&
+                                          (cartState.discountPercent - pct)
+                                                  .abs() <
+                                              0.01;
+                                  final label = pct == 0.0
+                                      ? (isBangla ? 'ছাড় নেই' : 'No Disc')
+                                      : '${pct == pct.roundToDouble() ? pct.toInt() : pct}%';
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: ChoiceChip(
+                                      showCheckmark: false,
+                                      label: Text(label),
+                                      selected: isSelected,
+                                      selectedColor: AppColors.mint,
+                                      backgroundColor: Colors.transparent,
+                                      labelStyle: TextStyle(
+                                        color: isSelected
+                                            ? AppColors.emeraldDark
+                                            : AppColors.textPrimary,
+                                        fontWeight: isSelected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        fontSize: 12,
+                                      ),
+                                      side: BorderSide(
+                                        color: isSelected
+                                            ? AppColors.emerald
+                                            : AppColors.border,
+                                        width: isSelected ? 1.5 : 1.0,
+                                      ),
+                                      onSelected: (selected) {
+                                        if (selected) {
+                                          _fixedDiscountFocusNode.unfocus();
+                                          cartNotifier.setGlobalDiscount(pct);
+                                        }
+                                      },
+                                    ),
+                                  );
+                                });
+                              }(),
+                              ...() {
+                                final isCustomSelected =
+                                    cartState.discountType ==
+                                            DiscountType.percent &&
+                                        cartState.discountPercent > 0.0 &&
+                                        (odooDiscount <= 0.0 ||
+                                            (cartState.discountPercent -
+                                                        odooDiscount)
+                                                    .abs() >=
+                                                0.01);
+                                final customPercentText =
+                                    cartState.discountPercent ==
+                                            cartState.discountPercent
+                                                .roundToDouble()
+                                        ? '${cartState.discountPercent.toInt()}%'
+                                        : '${CurrencyFormatter.formatDecimal(cartState.discountPercent)}%';
+                                final customLabel = isCustomSelected
+                                    ? (isBangla
+                                        ? 'কাস্টম ($customPercentText)'
+                                        : 'Custom ($customPercentText)')
+                                    : (isBangla ? 'কাস্টম %' : 'Custom %');
+
+                                return [
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: ChoiceChip(
+                                      showCheckmark: false,
+                                      avatar: isCustomSelected
+                                          ? null
+                                          : const Icon(Icons.edit_outlined,
+                                              size: 14),
+                                      label: Text(customLabel),
+                                      selected: isCustomSelected,
+                                      selectedColor: AppColors.mint,
+                                      backgroundColor: Colors.transparent,
+                                      labelStyle: TextStyle(
+                                        color: isCustomSelected
+                                            ? AppColors.emeraldDark
+                                            : AppColors.textPrimary,
+                                        fontWeight: isCustomSelected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        fontSize: 12,
+                                      ),
+                                      side: BorderSide(
+                                        color: isCustomSelected
+                                            ? AppColors.emerald
+                                            : AppColors.border,
+                                        width: isCustomSelected ? 1.5 : 1.0,
+                                      ),
+                                      onSelected: (_) {
+                                        _fixedDiscountFocusNode.unfocus();
+                                        _showCustomGlobalDiscountDialog(
+                                          cartState.discountPercent,
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ];
+                              }(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          ...() {
-                            // Strictly show only Odoo backend configured discounts (zero hardcoded auto discounts)
-                            final List<double> discountList = [0.0];
-                            if (odooDiscount > 0.0 && !discountList.contains(odooDiscount)) {
-                              discountList.add(odooDiscount);
-                            }
-
-                            return discountList.map((pct) {
-                              final isSelected =
-                                  (cartState.discountPercent - pct).abs() < 0.01;
-                              final label = pct == 0.0
-                                  ? (isBangla ? 'ছাড় নেই' : 'No Disc')
-                                  : '${pct == pct.roundToDouble() ? pct.toInt() : pct}%';
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ChoiceChip(
-                                  showCheckmark: false,
-                                  label: Text(label),
-                                  selected: isSelected,
-                                  selectedColor: AppColors.mint,
-                                  backgroundColor: Colors.transparent,
-                                  labelStyle: TextStyle(
-                                    color: isSelected
-                                        ? AppColors.emeraldDark
-                                        : AppColors.textPrimary,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    fontSize: 12,
-                                  ),
-                                  side: BorderSide(
-                                    color: isSelected
-                                        ? AppColors.emerald
-                                        : AppColors.border,
-                                    width: isSelected ? 1.5 : 1.0,
-                                  ),
-                                  onSelected: (selected) {
-                                    if (selected) {
-                                      cartNotifier.setGlobalDiscount(pct);
-                                    }
-                                  },
-                                ),
-                              );
-                            });
-                          }(),
-                          ...() {
-                            final isCustomSelected = cartState.discountPercent > 0.0 &&
-                                (odooDiscount <= 0.0 ||
-                                    (cartState.discountPercent - odooDiscount).abs() >= 0.01);
-                            final customPercentText = cartState.discountPercent ==
-                                    cartState.discountPercent.roundToDouble()
-                                ? '${cartState.discountPercent.toInt()}%'
-                                : '${cartState.discountPercent}%';
-                            final customLabel = isCustomSelected
-                                ? (isBangla
-                                    ? 'কাস্টম ($customPercentText)'
-                                    : 'Custom ($customPercentText)')
-                                : (isBangla ? 'কাস্টম %' : 'Custom %');
-
-                            return [
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ChoiceChip(
-                                  showCheckmark: false,
-                                  avatar: isCustomSelected
-                                      ? null
-                                      : const Icon(Icons.edit_outlined, size: 14),
-                                  label: Text(customLabel),
-                                  selected: isCustomSelected,
-                                  selectedColor: AppColors.mint,
-                                  backgroundColor: Colors.transparent,
-                                  labelStyle: TextStyle(
-                                    color: isCustomSelected
-                                        ? AppColors.emeraldDark
-                                        : AppColors.textPrimary,
-                                    fontWeight: isCustomSelected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    fontSize: 12,
-                                  ),
-                                  side: BorderSide(
-                                    color: isCustomSelected
-                                        ? AppColors.emerald
-                                        : AppColors.border,
-                                    width: isCustomSelected ? 1.5 : 1.0,
-                                  ),
-                                  onSelected: (_) => _showCustomGlobalDiscountDialog(
-                                    cartState.discountPercent,
-                                  ),
+                  const SizedBox(height: 6),
+                  // Clean Inline Fixed-Amount (BDT) Discount Input — preserves typed digits without scrambling
+                  Row(
+                    children: [
+                      Text(
+                        isBangla ? 'নির্দিষ্ট ছাড় (৳):' : 'Fixed Disc (৳):',
+                        style: AppTypography.caption.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: SizedBox(
+                          height: 38,
+                          child: TextField(
+                            key: const ValueKey('inline_fixed_discount_field'),
+                            controller: _fixedDiscountController,
+                            focusNode: _fixedDiscountFocusNode,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(
+                                RegExp(r'[0-9০-৯.]'),
+                              ),
+                            ],
+                            style: AppTypography.bodyMedium.copyWith(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: isBangla
+                                  ? 'টাকার পরিমাণ লিখুন (যেমন ১৫০)'
+                                  : 'Enter BDT amount (e.g. 150)',
+                              hintStyle: AppTypography.caption.copyWith(
+                                color: AppColors.textMuted,
+                              ),
+                              prefixText: '৳ ',
+                              prefixStyle: AppTypography.bodyMedium.copyWith(
+                                color: AppColors.emeraldDark,
+                                fontWeight: FontWeight.w800,
+                              ),
+                              suffixIcon:
+                                  _fixedDiscountController.text.isNotEmpty
+                                      ? IconButton(
+                                          padding: EdgeInsets.zero,
+                                          icon: const Icon(
+                                            Icons.clear_rounded,
+                                            size: 16,
+                                          ),
+                                          onPressed: () {
+                                            _fixedDiscountController.clear();
+                                            cartNotifier
+                                                .setGlobalFixedDiscount(0.0);
+                                          },
+                                        )
+                                      : null,
+                              filled: true,
+                              fillColor: AppColors.canvas,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius:
+                                    BorderRadius.circular(AppSpacing.radiusSm),
+                                borderSide:
+                                    const BorderSide(color: AppColors.border),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius:
+                                    BorderRadius.circular(AppSpacing.radiusSm),
+                                borderSide: const BorderSide(
+                                  color: AppColors.emerald,
+                                  width: 1.5,
                                 ),
                               ),
-                            ];
-                          }(),
-                        ],
+                            ),
+                            onChanged: (val) {
+                              final normalized =
+                                  CurrencyFormatter.normalizeNumberInput(val);
+                              final parsed =
+                                  double.tryParse(normalized.trim()) ?? 0.0;
+                              cartNotifier.setGlobalFixedDiscount(parsed);
+                            },
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),

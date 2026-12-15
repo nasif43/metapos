@@ -246,6 +246,7 @@ class ReturnOrderNotifier extends StateNotifier<ReturnOrderState> {
     bool? isOnline,
     bool? isOfflineMode,
     bool? reverseNetTax,
+    bool isReplacement = false,
   }) async {
     if (state.isSubmitting) {
       return null;
@@ -274,18 +275,30 @@ class ReturnOrderNotifier extends StateNotifier<ReturnOrderState> {
 
       // 4. Binds to currently active POS session ID (sessionProvider)
       final sessionState = ref.read(sessionProvider);
-      final activeSessionId = sessionState.activeSession?.id;
+      final activeSessionId = sessionState.activeSession?.id ??
+          sessionState.selectedConfig?.currentSessionId;
       if (activeSessionId == null) {
         throw StateError(
           'Cannot submit return: No active POS session found.',
         );
       }
 
+      // Odoo's Customer Account payment method has split_transactions=True and requires
+      // a partner_id on pos.order. For walk-in orders without a partner, fall back to
+      // default partner ID 1 (matching Odoo Web POS behavior).
+      final customerAccountId = sessionState.resolveCustomerAccountMethodId();
+      final usesCustomerAccount =
+          isReplacement || paymentMethodId == customerAccountId;
+      final effectiveOriginalOrder =
+          (usesCustomerAccount && originalOrder.partnerId == null)
+              ? originalOrder.copyWith(partnerId: 1)
+              : originalOrder;
+
       // Map selected quantities to Map<OrderLineModel, double>
       final Map<OrderLineModel, double> returnLines = {};
       for (final MapEntry(key: lineId, value: qty) in state.selectedQuantities.entries) {
         if (qty <= 0) continue;
-        final line = originalOrder.lines.cast<OrderLineModel?>().firstWhere(
+        final line = effectiveOriginalOrder.lines.cast<OrderLineModel?>().firstWhere(
               (l) => l?.id == lineId,
               orElse: () => null,
             );
@@ -303,7 +316,7 @@ class ReturnOrderNotifier extends StateNotifier<ReturnOrderState> {
 
       // 5. Submits via OrderRepository.submitReturnOrder(...)
       final refundOrder = await orderRepository.submitReturnOrder(
-        originalOrder: originalOrder,
+        originalOrder: effectiveOriginalOrder,
         returnLines: returnLines,
         paymentMethodId: paymentMethodId,
         sessionId: activeSessionId,

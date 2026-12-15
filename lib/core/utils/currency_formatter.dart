@@ -88,6 +88,40 @@ abstract final class CurrencyFormatter {
     }
   }
 
+  /// Formats a decimal ratio/metric (e.g. Books per Order `2.05`) using
+  /// an explicit decimal point (`.`), never a comma (`,`), regardless of locale.
+  ///
+  /// Examples:
+  /// - `formatDecimal(2.05)` -> `"2.05"`
+  /// - `formatDecimal(0)` -> `"0.00"`
+  /// - `formatDecimal(null)` -> `"0.00"`
+  static String formatDecimal(num? value, {int decimals = 2}) {
+    final digits = decimals < 0 ? 0 : decimals;
+    if (value == null || value.isNaN || value.isInfinite) {
+      return 0.0.toStringAsFixed(digits);
+    }
+    return value.toDouble().toStringAsFixed(digits).replaceAll(',', '.');
+  }
+
+  /// Normalizes user-typed numeric input (including Bengali digits `০-৯` and
+  /// accidental comma decimal separators) into ASCII digits with `.` decimal.
+  static String normalizeNumberInput(String raw) {
+    const bnDigits = '০১২৩৪৫৬৭৮৯';
+    final buf = StringBuffer();
+    for (var i = 0; i < raw.length; i++) {
+      final ch = raw[i];
+      final bnIdx = bnDigits.indexOf(ch);
+      if (bnIdx >= 0) {
+        buf.write(bnIdx);
+      } else if (ch == ',') {
+        buf.write('.');
+      } else {
+        buf.write(ch);
+      }
+    }
+    return buf.toString();
+  }
+
   /// Parses a formatted BDT string into a numeric double value.
   ///
   /// Cleans out currency symbols, spaces, commas and extracts the double.

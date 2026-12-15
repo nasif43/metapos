@@ -506,6 +506,33 @@ class OrderModel {
   /// Helper getter returning integer line IDs associated with this order.
   List<int> get lineIds => lines.map((l) => l.id).whereType<int>().toList();
 
+  /// Total monetary BDT discount across all order lines (supports both percentage
+  /// line discounts and dedicated negative discount lines created by Odoo Web POS).
+  double get totalDiscountAmount {
+    if (isRefund) return 0.0;
+    double totalDisc = 0.0;
+    for (final line in lines) {
+      if (line.qty <= 0) continue;
+      if (line.priceUnit < 0 || line.priceSubtotalIncl < 0) {
+        // Dedicated Odoo [DISC] fixed discount product line
+        totalDisc += line.priceSubtotalIncl.abs();
+      } else if (line.discount > 0 && line.discount < 100) {
+        final factor = 1.0 - (line.discount / 100.0);
+        final gross = line.priceSubtotalIncl / factor;
+        totalDisc += (gross - line.priceSubtotalIncl).clamp(0.0, double.infinity);
+      } else if (line.discount >= 100) {
+        totalDisc += (line.priceUnit * line.qty).abs();
+      }
+    }
+    return double.parse(totalDisc.toStringAsFixed(2));
+  }
+
+  /// Gross undiscounted total before discounts (amountTotal + totalDiscountAmount).
+  double get grossSubtotal {
+    if (isRefund) return amountTotal;
+    return double.parse((amountTotal + totalDiscountAmount).toStringAsFixed(2));
+  }
+
   /// Factory to generate a new order with standard RFC 4122 v4 UUIDs and POS references.
   factory OrderModel.create({
     int? id,

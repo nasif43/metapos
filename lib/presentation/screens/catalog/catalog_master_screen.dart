@@ -407,6 +407,62 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
       ),
       body: Column(
         children: [
+          Consumer(
+            builder: (context, ref, _) {
+              final replacementCredit = ref.watch(
+                cartProvider.select((s) => s.replacementCreditAmount),
+              );
+              if (replacementCredit <= 0) return const SizedBox.shrink();
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.xs + 2,
+                ),
+                decoration: const BoxDecoration(
+                  color: AppColors.mint,
+                  border: Border(
+                    bottom: BorderSide(color: AppColors.emerald, width: 1),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.swap_horiz_rounded,
+                      color: AppColors.emeraldDark,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isBangla
+                            ? 'পণ্য পরিবর্তন ক্রেডিট: ${CurrencyFormatter.formatBDT(replacementCredit)} — চেকআউটে স্বয়ংক্রিয় সমন্বয় হবে'
+                            : 'Replacement credit: ${CurrencyFormatter.formatBDT(replacementCredit)} — auto-adjusted at checkout',
+                        style: AppTypography.captionBengali.copyWith(
+                          color: AppColors.emeraldDark,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => ref
+                          .read(cartProvider.notifier)
+                          .clearReplacementCredit(),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 16,
+                          color: AppColors.emeraldDark,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+
           // Search & Scanner Bar
           Container(
             color: AppColors.surface,

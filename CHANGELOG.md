@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.8] - 2026-12-15
+
+### Fixed & Added
+- **BUG-016 — Decimal Dot Formatting (`2.05`)**:
+  - Added locale-independent `CurrencyFormatter.formatDecimal(...)` so **অর্ডার প্রতি বই (Books per Order)** and decimal metrics always render with a dot (`.`) separator (e.g. `2.05`), never a comma (`,`), across the Dashboard, Sales Report sheet, print summary, and PDF report.
+- **BUG-017 — Automatic Customer Account Adjustment on Product Replacement**:
+  - Dynamically resolved Odoo `pos.payment.method` types (`Cash`, `Card`, `Customer Account` / `pay_later`) instead of hardcoded return tenders.
+  - Added **Refund vs Replace Product (পণ্য পরিবর্তন)** mode to `ReturnProcessBottomSheet` — selecting replacement automatically credits Odoo's `Customer Account` and starts a replacement cart carrying the returned balance.
+  - Updated `CheckoutPaymentScreen`, `CatalogMasterScreen`, and `CartOrderScreen` to auto-adjust the Customer Account balance against the replacement order total (with automatic split payment for any difference and zero manual amount entry).
+- **BUG-018 — Clean Inline Fixed-Amount Discount & BDT Discount on Invoice**:
+  - Added a non-scrambling inline **Fixed Discount (`৳` BDT)** counter input (and `%` / `৳` line-discount toggle) in `CartOrderScreen` using a persistent controller that preserves typed digits and cursor position.
+  - Added `OrderModel.totalDiscountAmount` & `grossSubtotal` (covering both line `%` discounts and Odoo Web negative `[DISC]` lines) and rendered the **Total Discount (`মোট ছাড়`) BDT** amount clearly across digital receipts, printable/downloadable PDF invoices, Order Detail, and thermal printouts.
+
+---
+
 ## [1.0.7] - 2026-12-09
 
 ### Fixed

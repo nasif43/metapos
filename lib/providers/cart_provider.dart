@@ -4,39 +4,62 @@ import '../data/models/order_model.dart';
 import '../data/models/partner_model.dart';
 import '../data/models/product_model.dart';
 
+/// Mode of order-level or line-level discount entry.
+enum DiscountType { percent, fixed }
+
 /// Individual cart line item.
 class CartItemModel {
   final ProductModel product;
   final double qty;
   final double discount; // 0.0 to 100.0 (Line item discount percentage)
+  final double? fixedDiscountAmount; // Optional exact BDT fixed discount on this line
   final bool hasCustomDiscount; // Whether individually set/locked
 
   const CartItemModel({
     required this.product,
     this.qty = 1.0,
     this.discount = 0.0,
+    this.fixedDiscountAmount,
     this.hasCustomDiscount = false,
   });
 
   /// Original gross amount before discount.
   double get lineGross => product.listPrice * qty;
 
+  /// Effective discount percentage synced to Odoo `pos.order.line.discount`.
+  double get effectiveDiscountPercent {
+    if (fixedDiscountAmount != null && lineGross > 0) {
+      return ((fixedDiscountAmount!.clamp(0.0, lineGross)) / lineGross) * 100.0;
+    }
+    return discount;
+  }
+
   /// Absolute monetary savings on this line item.
-  double get lineDiscountAmount => lineGross * (discount / 100.0);
+  double get lineDiscountAmount {
+    if (fixedDiscountAmount != null) {
+      return fixedDiscountAmount!.clamp(0.0, lineGross);
+    }
+    return lineGross * (discount / 100.0);
+  }
 
   /// Net total after line discount.
-  double get lineNetTotal => lineGross - lineDiscountAmount;
+  double get lineNetTotal => (lineGross - lineDiscountAmount).clamp(0.0, double.infinity);
 
   CartItemModel copyWith({
     ProductModel? product,
     double? qty,
     double? discount,
+    double? fixedDiscountAmount,
+    bool clearFixedDiscount = false,
     bool? hasCustomDiscount,
   }) {
     return CartItemModel(
       product: product ?? this.product,
       qty: qty ?? this.qty,
       discount: discount ?? this.discount,
+      fixedDiscountAmount: clearFixedDiscount
+          ? null
+          : (fixedDiscountAmount ?? this.fixedDiscountAmount),
       hasCustomDiscount: hasCustomDiscount ?? this.hasCustomDiscount,
     );
   }
@@ -51,7 +74,7 @@ class CartItemModel {
       productName: product.displayName.isNotEmpty ? product.displayName : product.name,
       qty: qty,
       priceUnit: product.listPrice,
-      discount: discount,
+      discount: effectiveDiscountPercent,
       taxIds: product.taxesId.isNotEmpty ? product.taxesId : [1],
       taxRate: taxRate,
       isTaxInclusive: isTaxInclusive,
@@ -65,13 +88,17 @@ class SingleCart {
   final String name; // e.g. "কার্ট ১" / "Cart 1"
   final List<CartItemModel> items;
   final PartnerModel? customer;
+  final DiscountType discountType; // percent or fixed BDT
   final double discountPercent; // Order-wide global discount percentage
+  final double fixedDiscountAmount; // Order-wide fixed BDT discount when discountType == fixed
   final double grossSubtotal; // Undiscounted MRP gross sum
   final double totalDiscountAmount; // Total discount savings across all lines
   final double subtotal; // Net taxable base
   final double taxAmount; // 10% VAT
   final double grandTotal; // Final payable amount
   final bool isMrpInclusiveTax; // Default true (Bangladeshi publishing standard)
+  final double replacementCreditAmount; // Auto-applied Customer Account credit from return replacement
+  final String? replacementSourceOrderRef; // Original returned order reference
   final DateTime createdAt;
 
   const SingleCart({
@@ -79,15 +106,39 @@ class SingleCart {
     required this.name,
     this.items = const [],
     this.customer,
+    this.discountType = DiscountType.percent,
     this.discountPercent = 0.0,
+    this.fixedDiscountAmount = 0.0,
     this.grossSubtotal = 0.0,
     this.totalDiscountAmount = 0.0,
     this.subtotal = 0.0,
     this.taxAmount = 0.0,
     this.grandTotal = 0.0,
     this.isMrpInclusiveTax = true,
+    this.replacementCreditAmount = 0.0,
+    this.replacementSourceOrderRef,
     required this.createdAt,
   });
+
+  /// True when this cart is settling a product replacement with auto Customer Account credit.
+  bool get hasReplacementCredit => replacementCreditAmount > 0.0;
+
+  /// Portion of replacement Customer Account credit auto-applied to this order.
+  double get appliedCustomerAccountCredit {
+    if (replacementCreditAmount <= 0 || grandTotal <= 0) return 0.0;
+    return replacementCreditAmount >= grandTotal
+        ? grandTotal
+        : replacementCreditAmount;
+  }
+
+  /// Remaining BDT due after automatic Customer Account credit adjustment.
+  double get netPayableAfterCredit =>
+      (grandTotal - appliedCustomerAccountCredit).clamp(0.0, double.infinity);
+
+  /// Any leftover Customer Account credit if replacement order is cheaper than returned items.
+  double get unusedReplacementCredit =>
+      (replacementCreditAmount - appliedCustomerAccountCredit)
+          .clamp(0.0, double.infinity);
 
   int get totalItemsCount =>
       items.fold(0, (sum, item) => sum + item.qty.toInt());
@@ -109,13 +160,18 @@ class SingleCart {
     List<CartItemModel>? items,
     PartnerModel? customer,
     bool clearCustomer = false,
+    DiscountType? discountType,
     double? discountPercent,
+    double? fixedDiscountAmount,
     double? grossSubtotal,
     double? totalDiscountAmount,
     double? subtotal,
     double? taxAmount,
     double? grandTotal,
     bool? isMrpInclusiveTax,
+    double? replacementCreditAmount,
+    String? replacementSourceOrderRef,
+    bool clearReplacementCredit = false,
     DateTime? createdAt,
   }) {
     return SingleCart(
@@ -123,13 +179,21 @@ class SingleCart {
       name: name ?? this.name,
       items: items ?? this.items,
       customer: clearCustomer ? null : (customer ?? this.customer),
+      discountType: discountType ?? this.discountType,
       discountPercent: discountPercent ?? this.discountPercent,
+      fixedDiscountAmount: fixedDiscountAmount ?? this.fixedDiscountAmount,
       grossSubtotal: grossSubtotal ?? this.grossSubtotal,
       totalDiscountAmount: totalDiscountAmount ?? this.totalDiscountAmount,
       subtotal: subtotal ?? this.subtotal,
       taxAmount: taxAmount ?? this.taxAmount,
       grandTotal: grandTotal ?? this.grandTotal,
       isMrpInclusiveTax: isMrpInclusiveTax ?? this.isMrpInclusiveTax,
+      replacementCreditAmount: clearReplacementCredit
+          ? 0.0
+          : (replacementCreditAmount ?? this.replacementCreditAmount),
+      replacementSourceOrderRef: clearReplacementCredit
+          ? null
+          : (replacementSourceOrderRef ?? this.replacementSourceOrderRef),
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -182,13 +246,22 @@ class CartState {
   // Backwards compatibility delegations to activeCart
   List<CartItemModel> get items => activeCart.items;
   PartnerModel? get customer => activeCart.customer;
+  DiscountType get discountType => activeCart.discountType;
   double get discountPercent => activeCart.discountPercent;
+  double get fixedDiscountAmount => activeCart.fixedDiscountAmount;
   double get grossSubtotal => activeCart.grossSubtotal;
   double get totalDiscountAmount => activeCart.totalDiscountAmount;
   double get subtotal => activeCart.subtotal;
   double get taxAmount => activeCart.taxAmount;
   double get grandTotal => activeCart.grandTotal;
   bool get isMrpInclusiveTax => activeCart.isMrpInclusiveTax;
+  double get replacementCreditAmount => activeCart.replacementCreditAmount;
+  String? get replacementSourceOrderRef => activeCart.replacementSourceOrderRef;
+  bool get hasReplacementCredit => activeCart.hasReplacementCredit;
+  double get appliedCustomerAccountCredit =>
+      activeCart.appliedCustomerAccountCredit;
+  double get netPayableAfterCredit => activeCart.netPayableAfterCredit;
+  double get unusedReplacementCredit => activeCart.unusedReplacementCredit;
   int get totalItemsCount => activeCart.totalItemsCount;
   bool get isEmpty => activeCart.isEmpty;
   int getQuantityForProduct(int productId) =>
@@ -402,13 +475,45 @@ class CartNotifier extends StateNotifier<CartState> {
       if (item.product.id == productId) {
         return item.copyWith(
           discount: clamped,
+          clearFixedDiscount: true,
           hasCustomDiscount: true,
         );
       }
       return item;
     }).toList();
 
-    _updateStateWithRecalculation(updatedItems, state.discountPercent);
+    _updateStateWithRecalculation(
+      updatedItems,
+      state.discountPercent,
+      discountType: state.discountType,
+      fixedDiscountAmount: state.fixedDiscountAmount,
+    );
+  }
+
+  /// Sets an exact fixed BDT discount on an individual cart line.
+  void setLineFixedDiscount(int productId, double amountBdt) {
+    final updatedItems = state.items.map((item) {
+      if (item.product.id == productId) {
+        final clampedBdt = amountBdt.clamp(0.0, item.lineGross);
+        final pct = item.lineGross > 0
+            ? (clampedBdt / item.lineGross) * 100.0
+            : 0.0;
+        return item.copyWith(
+          discount: pct,
+          fixedDiscountAmount: clampedBdt > 0 ? clampedBdt : null,
+          clearFixedDiscount: clampedBdt <= 0,
+          hasCustomDiscount: true,
+        );
+      }
+      return item;
+    }).toList();
+
+    _updateStateWithRecalculation(
+      updatedItems,
+      state.discountPercent,
+      discountType: DiscountType.percent,
+      fixedDiscountAmount: 0.0,
+    );
   }
 
   /// Resets an individual line discount back to the active order-level global discount.
@@ -417,13 +522,19 @@ class CartNotifier extends StateNotifier<CartState> {
       if (item.product.id == productId) {
         return item.copyWith(
           discount: state.discountPercent,
+          clearFixedDiscount: true,
           hasCustomDiscount: false,
         );
       }
       return item;
     }).toList();
 
-    _updateStateWithRecalculation(updatedItems, state.discountPercent);
+    _updateStateWithRecalculation(
+      updatedItems,
+      state.discountPercent,
+      discountType: state.discountType,
+      fixedDiscountAmount: state.fixedDiscountAmount,
+    );
   }
 
   /// Sets order-wide global discount percentage (e.g. 10.0 for 10% Boi Mela fair discount).
@@ -433,16 +544,86 @@ class CartNotifier extends StateNotifier<CartState> {
 
     if (applyToAll) {
       updatedItems = state.items
-          .map((item) => item.copyWith(discount: clamped, hasCustomDiscount: false))
+          .map(
+            (item) => item.copyWith(
+              discount: clamped,
+              clearFixedDiscount: true,
+              hasCustomDiscount: false,
+            ),
+          )
           .toList();
     }
 
-    _updateStateWithRecalculation(updatedItems, clamped);
+    _updateStateWithRecalculation(
+      updatedItems,
+      clamped,
+      discountType: DiscountType.percent,
+      fixedDiscountAmount: 0.0,
+    );
+  }
+
+  /// Sets an order-wide fixed BDT discount amount cleanly across the cart without
+  /// scrambling user input or causing rounding drift.
+  void setGlobalFixedDiscount(double amountBdt) {
+    final cleanAmount = (amountBdt.isNaN || amountBdt.isInfinite || amountBdt < 0)
+        ? 0.0
+        : amountBdt;
+
+    final totalGross = state.items.fold<double>(
+      0.0,
+      (sum, item) => sum + item.lineGross,
+    );
+    final effectiveFixed = cleanAmount.clamp(0.0, totalGross);
+    final effectivePct =
+        totalGross > 0 ? (effectiveFixed / totalGross) * 100.0 : 0.0;
+
+    final updatedItems = state.items
+        .map(
+          (item) => item.copyWith(
+            discount: effectivePct,
+            clearFixedDiscount: true,
+            hasCustomDiscount: false,
+          ),
+        )
+        .toList();
+
+    _updateStateWithRecalculation(
+      updatedItems,
+      effectivePct,
+      discountType: cleanAmount > 0 ? DiscountType.fixed : DiscountType.percent,
+      fixedDiscountAmount: cleanAmount,
+    );
   }
 
   /// Alias for setting order-wide discount (backward compatibility).
   void setDiscount(double discountPercent) {
     setGlobalDiscount(discountPercent, applyToAll: true);
+  }
+
+  /// Initializes a replacement order cart carrying automatic Customer Account credit
+  /// from a returned order (BUG-017: eliminates manual amount entry during replacement).
+  void startReplacementCart({
+    required double creditAmount,
+    required String sourceOrderRef,
+    PartnerModel? customer,
+  }) {
+    final cleanCredit = creditAmount > 0 ? creditAmount : 0.0;
+    if (!state.activeCart.isEmpty) {
+      addNewCart(customName: 'পরিবর্তন অর্ডার');
+    }
+    final active = state.activeCart;
+    final updated = active.copyWith(
+      customer: customer,
+      replacementCreditAmount: cleanCredit,
+      replacementSourceOrderRef: sourceOrderRef,
+    );
+    _updateActiveCart(updated);
+  }
+
+  /// Clears any active replacement Customer Account credit from the active cart.
+  void clearReplacementCredit() {
+    final updated = state.activeCart.copyWith(clearReplacementCredit: true);
+    _updateActiveCart(updated);
   }
 
   /// Assigns or unassigns customer for this sale.
@@ -458,7 +639,12 @@ class CartNotifier extends StateNotifier<CartState> {
   void setTaxInclusive(bool isInclusive) {
     final updatedCart = state.activeCart.copyWith(isMrpInclusiveTax: isInclusive);
     _updateActiveCart(updatedCart);
-    _updateStateWithRecalculation(state.items, state.discountPercent);
+    _updateStateWithRecalculation(
+      state.items,
+      state.discountPercent,
+      discountType: state.discountType,
+      fixedDiscountAmount: state.fixedDiscountAmount,
+    );
   }
 
   /// Clears active cart.
@@ -476,21 +662,45 @@ class CartNotifier extends StateNotifier<CartState> {
   /// Re-calculates gross subtotal, line discounts, net subtotal, taxes, and grand total.
   void _updateStateWithRecalculation(
     List<CartItemModel> items,
-    double globalDiscountPercent,
-  ) {
+    double globalDiscountPercent, {
+    DiscountType? discountType,
+    double? fixedDiscountAmount,
+  }) {
     final active = state.activeCart;
+    final effectiveType = discountType ?? active.discountType;
+    final requestedFixed = fixedDiscountAmount ?? active.fixedDiscountAmount;
+
     const double taxRate = 0.10; // 10% VAT standard
     double totalGross = 0.0;
+    for (final item in items) {
+      totalGross += item.product.listPrice * item.qty;
+    }
+
+    // If order-level fixed BDT discount is active, keep proportional line % synced
+    // whenever quantities or items change.
+    List<CartItemModel> effectiveItems = items;
+    double effectiveGlobalPct = globalDiscountPercent;
+    if (effectiveType == DiscountType.fixed && requestedFixed > 0) {
+      final cappedFixed = requestedFixed.clamp(0.0, totalGross);
+      effectiveGlobalPct =
+          totalGross > 0 ? (cappedFixed / totalGross) * 100.0 : 0.0;
+      effectiveItems = items
+          .map(
+            (item) => item.copyWith(
+              discount: effectiveGlobalPct,
+              clearFixedDiscount: true,
+              hasCustomDiscount: false,
+            ),
+          )
+          .toList();
+    }
+
     double totalDiscountedGross = 0.0;
     double netSubtotal = 0.0;
     double totalTax = 0.0;
 
-    for (final item in items) {
-      final gross = item.product.listPrice * item.qty;
-      totalGross += gross;
-
-      final discountFactor = 1.0 - (item.discount / 100.0);
-      final lineDiscountedGross = gross * discountFactor;
+    for (final item in effectiveItems) {
+      final lineDiscountedGross = item.lineNetTotal;
       totalDiscountedGross += lineDiscountedGross;
 
       if (active.isMrpInclusiveTax) {
@@ -512,11 +722,13 @@ class CartNotifier extends StateNotifier<CartState> {
         ? totalDiscountedGross
         : (netSubtotal + totalTax);
 
-    final double totalDiscount = totalGross - totalDiscountedGross;
+    final double totalDiscount = (totalGross - totalDiscountedGross).clamp(0.0, totalGross);
 
     final updatedCart = active.copyWith(
-      items: items,
-      discountPercent: globalDiscountPercent,
+      items: effectiveItems,
+      discountType: effectiveType,
+      discountPercent: effectiveGlobalPct,
+      fixedDiscountAmount: effectiveType == DiscountType.fixed ? requestedFixed : 0.0,
       grossSubtotal: double.parse(totalGross.toStringAsFixed(2)),
       totalDiscountAmount: double.parse(totalDiscount.toStringAsFixed(2)),
       subtotal: double.parse(netSubtotal.toStringAsFixed(2)),

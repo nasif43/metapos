@@ -140,7 +140,14 @@ class OdooSessionService {
       'search_read',
       [[]],
       {
-        'fields': ['id', 'name', 'is_cash_count', 'config_ids'],
+        'fields': [
+          'id',
+          'name',
+          'type',
+          'split_transactions',
+          'is_cash_count',
+          'config_ids',
+        ],
       },
     );
 

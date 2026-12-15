@@ -189,7 +189,11 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
       sep,
       linesText,
       sep,
-      'Subtotal: ${CurrencyFormatter.formatBDT(order.amountTotal)}',
+      if (!order.isRefund && order.totalDiscountAmount > 0) ...[
+        'Subtotal: ${CurrencyFormatter.formatBDT(order.grossSubtotal)}',
+        'Discount: ${CurrencyFormatter.formatBDTSigned(-order.totalDiscountAmount)}',
+      ] else
+        'Subtotal: ${CurrencyFormatter.formatBDT(order.amountTotal)}',
       'Tax (10%): ${CurrencyFormatter.formatBDT(order.amountTax)}',
       'TOTAL: ${CurrencyFormatter.formatBDT(order.amountTotal)}',
       sep,

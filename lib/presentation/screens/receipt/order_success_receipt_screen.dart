@@ -416,6 +416,58 @@ class OrderSuccessReceiptScreen extends ConsumerWidget {
                                 ),
 
                                 // Financial Breakdown
+                                if (!isRefund && order.totalDiscountAmount > 0) ...[
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          isBangla ? 'উপমোট (ছাড়ের আগে):' : 'Subtotal (Before Discount):',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.caption,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        CurrencyFormatter.formatBDT(
+                                            order.grossSubtotal),
+                                        style: AppTypography.caption,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          isBangla ? 'মোট ছাড়:' : 'Total Discount:',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.bodyMedium.copyWith(
+                                            color: AppColors.statusOutOfStock,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        CurrencyFormatter.formatBDTSigned(
+                                            -order.totalDiscountAmount),
+                                        style: AppTypography.bodyMedium.copyWith(
+                                          color: AppColors.statusOutOfStock,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                ],
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,

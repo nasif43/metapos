@@ -8,7 +8,10 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../data/models/order_model.dart';
+import '../../../../data/models/partner_model.dart';
+import '../../../../providers/cart_provider.dart';
 import '../../../../providers/return_order_provider.dart';
+import '../../../../providers/session_provider.dart';
 
 /// M3.3 — Return / Refund DraggableScrollableSheet modal.
 ///
@@ -29,19 +32,55 @@ class ReturnProcessBottomSheet extends ConsumerStatefulWidget {
 
 class _ReturnProcessBottomSheetState
     extends ConsumerState<ReturnProcessBottomSheet> {
-  // Simple tender options with IDs matching typical Odoo payment method IDs
-  static const _tenders = [
-    _TenderOption(id: 1, labelBn: 'নগদ', labelEn: 'Cash', icon: Icons.payments_rounded),
-    _TenderOption(id: 2, labelBn: 'ব্যাংক', labelEn: 'Bank', icon: Icons.account_balance_rounded),
-    _TenderOption(id: 3, labelBn: 'বিকাশ', labelEn: 'bKash', icon: Icons.phone_android_rounded),
-  ];
+  /// False = standard refund payout; True = product replacement with automatic
+  /// Customer Account balance adjustment (BUG-017).
+  bool _isReplacementMode = false;
+
+  List<_TenderOption> _resolveTenders(PosSessionState sessionState) {
+    final cashId = sessionState.resolveCashMethodId();
+    final bankId = sessionState.resolveNonCashMethodId();
+    final customerAccountId = sessionState.resolveCustomerAccountMethodId();
+
+    final seen = <int>{};
+    final list = <_TenderOption>[];
+
+    void addIfUnique(_TenderOption opt) {
+      if (seen.add(opt.id)) list.add(opt);
+    }
+
+    addIfUnique(_TenderOption(
+      id: cashId,
+      labelBn: 'নগদ',
+      labelEn: 'Cash',
+      icon: Icons.payments_rounded,
+    ));
+    addIfUnique(_TenderOption(
+      id: bankId,
+      labelBn: 'কার্ড / ব্যাংক',
+      labelEn: 'Card / Bank',
+      icon: Icons.account_balance_rounded,
+    ));
+    addIfUnique(_TenderOption(
+      id: customerAccountId,
+      labelBn: 'কাস্টমার অ্যাকাউন্ট',
+      labelEn: 'Customer Account',
+      icon: Icons.account_balance_wallet_rounded,
+    ));
+    return list;
+  }
 
   @override
   Widget build(BuildContext context) {
     final isBangla = ref.watch(localeProvider).languageCode == 'bn';
     final returnState = ref.watch(returnOrderProvider);
+    final sessionState = ref.watch(sessionProvider);
+    final tenders = _resolveTenders(sessionState);
+    final customerAccountId = sessionState.resolveCustomerAccountMethodId();
     final selectedLines = _buildSelectedLines(returnState);
     final totalRefund = _calcTotal(selectedLines);
+    final canConfirm = !returnState.isSubmitting &&
+        returnState.hasSelectedLines &&
+        (_isReplacementMode || returnState.paymentMethodId != null);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.65,
@@ -152,33 +191,128 @@ class _ReturnProcessBottomSheetState
                     const Divider(color: AppColors.border),
                     const SizedBox(height: AppSpacing.sm),
 
-                    // Tender selector
+                    // Return Mode Switcher: Refund vs Product Replacement (BUG-017)
                     Text(
-                      isBangla ? 'ফেরত পেমেন্ট পদ্ধতি:' : 'Refund via:',
+                      isBangla ? 'ফেরত ধরন:' : 'Return Type:',
                       style: AppTypography.bodyMedium
                           .copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Row(
-                      children: _tenders
-                          .map(
-                            (t) => Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: _TenderChip(
-                                  tender: t,
-                                  selected:
-                                      returnState.paymentMethodId == t.id,
-                                  isBangla: isBangla,
-                                  onTap: () => ref
-                                      .read(returnOrderProvider.notifier)
-                                      .setPaymentMethod(t.id),
-                                ),
+                      children: [
+                        Expanded(
+                          child: _ModeChoiceCard(
+                            icon: Icons.undo_rounded,
+                            label: isBangla ? 'রিফান্ড' : 'Refund',
+                            selected: !_isReplacementMode,
+                            activeColor: AppColors.statusOutOfStock,
+                            onTap: () {
+                              setState(() => _isReplacementMode = false);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _ModeChoiceCard(
+                            icon: Icons.swap_horiz_rounded,
+                            label: isBangla ? 'পণ্য পরিবর্তন' : 'Replace Product',
+                            selected: _isReplacementMode,
+                            activeColor: AppColors.emerald,
+                            onTap: () {
+                              setState(() => _isReplacementMode = true);
+                              ref
+                                  .read(returnOrderProvider.notifier)
+                                  .setPaymentMethod(customerAccountId);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: AppSpacing.md),
+
+                    if (_isReplacementMode) ...[
+                      // Automatic Customer Account Adjustment Card (zero manual amount entry)
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.sm + 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.mint,
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusMd),
+                          border: Border.all(
+                            color: AppColors.emerald,
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.account_balance_wallet_rounded,
+                              color: AppColors.emeraldDark,
+                              size: 22,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    isBangla
+                                        ? 'স্বয়ংক্রিয় কাস্টমার অ্যাকাউন্ট সমন্বয়'
+                                        : 'Automatic Customer Account Adjustment',
+                                    style: AppTypography.bodyMediumBengali
+                                        .copyWith(
+                                      color: AppColors.emeraldDark,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    isBangla
+                                        ? '${CurrencyFormatter.formatBDT(totalRefund)} স্বয়ংক্রিয়ভাবে কাস্টমার অ্যাকাউন্টে জমা হবে এবং পরিবর্তন অর্ডারের চেকআউটে সমন্বয় হবে। ম্যানুয়াল এন্ট্রির প্রয়োজন নেই।'
+                                        : '${CurrencyFormatter.formatBDT(totalRefund)} will be credited to Customer Account and auto-adjusted at replacement checkout. No manual amount entry required.',
+                                    style: AppTypography.captionBengali.copyWith(
+                                      color: AppColors.textPrimary,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          )
-                          .toList(),
-                    ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      // Tender selector
+                      Text(
+                        isBangla ? 'ফেরত পেমেন্ট পদ্ধতি:' : 'Refund via:',
+                        style: AppTypography.bodyMedium
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Row(
+                        children: tenders
+                            .map(
+                              (t) => Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: _TenderChip(
+                                    tender: t,
+                                    selected:
+                                        returnState.paymentMethodId == t.id,
+                                    isBangla: isBangla,
+                                    onTap: () => ref
+                                        .read(returnOrderProvider.notifier)
+                                        .setPaymentMethod(t.id),
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
 
                     const SizedBox(height: AppSpacing.md),
                     const Divider(color: AppColors.border),
@@ -210,14 +344,22 @@ class _ReturnProcessBottomSheetState
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          isBangla ? 'মোট ফেরত পরিমাণ:' : 'Total Refund:',
+                          _isReplacementMode
+                              ? (isBangla
+                                  ? 'অ্যাকাউন্ট ক্রেডিট (স্বয়ংক্রিয়):'
+                                  : 'Auto Account Credit:')
+                              : (isBangla
+                                  ? 'মোট ফেরত পরিমাণ:'
+                                  : 'Total Refund:'),
                           style: AppTypography.bodyMedium
                               .copyWith(fontWeight: FontWeight.w700),
                         ),
                         Text(
                           CurrencyFormatter.formatBDT(totalRefund),
                           style: AppTypography.heading2.copyWith(
-                            color: AppColors.statusOutOfStock,
+                            color: _isReplacementMode
+                                ? AppColors.emeraldDark
+                                : AppColors.statusOutOfStock,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
@@ -232,22 +374,25 @@ class _ReturnProcessBottomSheetState
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           minimumSize: const Size(double.infinity, 52),
-                          backgroundColor: returnState.isSubmitting ||
-                                  !returnState.hasSelectedLines ||
-                                  returnState.paymentMethodId == null
+                          backgroundColor: !canConfirm
                               ? AppColors.border
-                              : AppColors.statusOutOfStock,
+                              : (_isReplacementMode
+                                  ? AppColors.emerald
+                                  : AppColors.statusOutOfStock),
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
                             borderRadius:
                                 BorderRadius.circular(AppSpacing.radiusMd),
                           ),
                         ),
-                        onPressed: returnState.isSubmitting ||
-                                !returnState.hasSelectedLines ||
-                                returnState.paymentMethodId == null
+                        onPressed: !canConfirm
                             ? null
-                            : () => _confirmReturn(context, isBangla),
+                            : () => _confirmReturn(
+                                  context,
+                                  isBangla,
+                                  customerAccountId: customerAccountId,
+                                  totalRefund: totalRefund,
+                                ),
                         icon: returnState.isSubmitting
                             ? const SizedBox(
                                 width: 18,
@@ -257,15 +402,25 @@ class _ReturnProcessBottomSheetState
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Icon(Icons.check_circle_rounded,
-                                color: Colors.white),
+                            : Icon(
+                                _isReplacementMode
+                                    ? Icons.swap_horiz_rounded
+                                    : Icons.check_circle_rounded,
+                                color: Colors.white,
+                              ),
                         label: Text(
                           returnState.isSubmitting
                               ? (isBangla ? 'প্রক্রিয়া হচ্ছে…' : 'Processing…')
-                              : (isBangla ? 'রিফান্ড নিশ্চিত করুন' : 'Confirm Refund'),
+                              : (_isReplacementMode
+                                  ? (isBangla
+                                      ? 'পরিবর্তন নিশ্চিত করুন ও বই বাছুন'
+                                      : 'Confirm & Select Replacement')
+                                  : (isBangla
+                                      ? 'রিফান্ড নিশ্চিত করুন'
+                                      : 'Confirm Refund')),
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
-                            fontSize: 16,
+                            fontSize: 15,
                           ),
                         ),
                       ),
@@ -282,20 +437,64 @@ class _ReturnProcessBottomSheetState
     );
   }
 
-  Future<void> _confirmReturn(BuildContext context, bool isBangla) async {
+  Future<void> _confirmReturn(
+    BuildContext context,
+    bool isBangla, {
+    required int customerAccountId,
+    required double totalRefund,
+  }) async {
     final navigator = Navigator.of(context);
-    final refundOrder =
-        await ref.read(returnOrderProvider.notifier).submitReturn();
+    final messenger = ScaffoldMessenger.of(context);
+    final notifier = ref.read(returnOrderProvider.notifier);
+
+    if (_isReplacementMode) {
+      notifier.setPaymentMethod(customerAccountId);
+    }
+
+    final refundOrder = await notifier.submitReturn(
+      isReplacement: _isReplacementMode,
+    );
 
     if (!mounted) return;
 
     if (refundOrder != null) {
-      // Success — pop sheet + detail, navigate to receipt with isRefund
-      navigator.popUntil((route) => route.isFirst);
-      navigator.pushNamed(
-        AppRoutes.receipt,
-        arguments: RefundReceiptArgs(order: refundOrder, isRefund: true),
-      );
+      if (_isReplacementMode) {
+        final effectivePartnerId = widget.order.partnerId ?? 1;
+        final customer = PartnerModel(
+          id: effectivePartnerId,
+          name: isBangla ? 'কাস্টমার #$effectivePartnerId' : 'Customer #$effectivePartnerId',
+        );
+        final sourceRef = widget.order.posReference.isNotEmpty
+            ? widget.order.posReference
+            : (widget.order.name ?? refundOrder.posReference);
+
+        ref.read(cartProvider.notifier).startReplacementCart(
+              creditAmount: totalRefund.roundToDouble(),
+              sourceOrderRef: sourceRef,
+              customer: customer,
+            );
+
+        navigator.popUntil((route) => route.isFirst);
+        navigator.pushNamed(AppRoutes.catalog);
+        messenger.showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.emeraldDark,
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              isBangla
+                  ? 'কাস্টমার অ্যাকাউন্টে ${CurrencyFormatter.formatBDT(totalRefund)} জমা হয়েছে। পরিবর্তন বই বেছে নিন — চেকআউটে স্বয়ংক্রিয়ভাবে সমন্বয় হবে।'
+                  : '${CurrencyFormatter.formatBDT(totalRefund)} credited to Customer Account. Pick replacement items — balance will auto-adjust at checkout.',
+            ),
+          ),
+        );
+      } else {
+        // Standard refund — pop sheet + detail, navigate to receipt with isRefund
+        navigator.popUntil((route) => route.isFirst);
+        navigator.pushNamed(
+          AppRoutes.receipt,
+          arguments: RefundReceiptArgs(order: refundOrder, isRefund: true),
+        );
+      }
     }
   }
 
@@ -451,6 +650,63 @@ class _TenderChip extends StatelessWidget {
                 color: selected ? AppColors.emerald : AppColors.textSecondary,
               ),
               textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeChoiceCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final Color activeColor;
+  final VoidCallback onTap;
+
+  const _ModeChoiceCard({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.activeColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? activeColor.withValues(alpha: 0.12) : AppColors.canvas,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+          border: Border.all(
+            color: selected ? activeColor : AppColors.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: selected ? activeColor : AppColors.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? activeColor : AppColors.textSecondary,
+                ),
+              ),
             ),
           ],
         ),

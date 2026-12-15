@@ -205,7 +205,7 @@ class _SalesReportSheetState extends ConsumerState<SalesReportSheet> {
       '${isBangla ? "বিক্রয়কৃত বই" : "Sold Books"}: ${data.bookCopies}',
     );
     buf.writeln(
-      '${isBangla ? "অর্ডার প্রতি বই" : "Books per Order"}: ${data.booksPerOrder.toStringAsFixed(2)}',
+      '${isBangla ? "অর্ডার প্রতি বই" : "Books per Order"}: ${CurrencyFormatter.formatDecimal(data.booksPerOrder)}',
     );
     buf.writeln(sep);
     buf.writeln(isBangla ? 'পেমেন্ট মাধ্যম:' : 'Payment Breakdown:');
@@ -568,7 +568,7 @@ class _SalesReportSheetState extends ConsumerState<SalesReportSheet> {
                           ),
                           _buildRow(
                             isBangla ? 'অর্ডার প্রতি বই' : 'Books per Order',
-                            data.booksPerOrder.toStringAsFixed(2),
+                            CurrencyFormatter.formatDecimal(data.booksPerOrder),
                           ),
                         ],
                       ),

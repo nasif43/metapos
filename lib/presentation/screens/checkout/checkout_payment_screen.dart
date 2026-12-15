@@ -135,85 +135,106 @@ class _CheckoutPaymentScreenState extends ConsumerState<CheckoutPaymentScreen>
 
       final cashMethodId = sessionState.resolveCashMethodId();
       final nonCashMethodId = sessionState.resolveNonCashMethodId();
+      final customerAccountMethodId =
+          sessionState.resolveCustomerAccountMethodId();
+      final customerAccountMethodName =
+          sessionState.resolveCustomerAccountMethodName();
+
+      // Automatic Customer Account balance adjustment on product replacement (BUG-017)
+      final appliedCredit = cartState.appliedCustomerAccountCredit;
+      final netPayable = cartState.netPayableAfterCredit;
 
       final activeTab = _tabController.index;
       final List<PaymentLineModel> paymentLines = [];
 
-      if (activeTab == 0) {
-        // Cash payment
-        final tendered = _getTenderedAmount();
-        if (tendered < totalDue) {
-          final isBangla = ref.read(localeProvider).languageCode == 'bn';
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: AppColors.statusOutOfStock,
-              content: Text(
-                isBangla
-                    ? 'পর্যাপ্ত নগদ টাকা প্রদান করা হয়নি'
-                    : 'Insufficient Cash Tendered',
-              ),
-            ),
-          );
-          return;
-        }
-
+      if (appliedCredit > 0) {
         paymentLines.add(
           PaymentLineModel.create(
-            paymentMethodId: cashMethodId,
-            paymentMethodName: 'Cash',
-            amount: tendered,
+            paymentMethodId: customerAccountMethodId,
+            paymentMethodName: customerAccountMethodName,
+            amount: appliedCredit,
           ),
         );
+      }
 
-        final change = tendered - totalDue;
-        if (change > 0) {
+      if (netPayable > 0) {
+        if (activeTab == 0) {
+          // Cash payment for remaining net balance
+          final tendered = _getTenderedAmount();
+          if (tendered < netPayable) {
+            final isBangla = ref.read(localeProvider).languageCode == 'bn';
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                backgroundColor: AppColors.statusOutOfStock,
+                content: Text(
+                  isBangla
+                      ? 'পর্যাপ্ত নগদ টাকা প্রদান করা হয়নি'
+                      : 'Insufficient Cash Tendered',
+                ),
+              ),
+            );
+            return;
+          }
+
           paymentLines.add(
             PaymentLineModel.create(
               paymentMethodId: cashMethodId,
               paymentMethodName: 'Cash',
-              amount: -change,
-              isChange: true,
-              name: 'ফেরত',
+              amount: tendered,
+            ),
+          );
+
+          final change = tendered - netPayable;
+          if (change > 0) {
+            paymentLines.add(
+              PaymentLineModel.create(
+                paymentMethodId: cashMethodId,
+                paymentMethodName: 'Cash',
+                amount: -change,
+                isChange: true,
+                name: 'ফেরত',
+              ),
+            );
+          }
+        } else if (activeTab == 1) {
+          // Card payment for remaining net balance
+          paymentLines.add(
+            PaymentLineModel.create(
+              paymentMethodId: nonCashMethodId,
+              paymentMethodName: 'Card',
+              amount: netPayable,
+              cardBrand: _selectedCardType,
+              cardNo: _cardDigitsController.text.trim().isNotEmpty
+                  ? _cardDigitsController.text.trim()
+                  : null,
+              authCode: _cardAuthCodeController.text.trim().isNotEmpty
+                  ? _cardAuthCodeController.text.trim()
+                  : null,
+            ),
+          );
+        } else {
+          // bKash / MFS payment for remaining net balance
+          paymentLines.add(
+            PaymentLineModel.create(
+              paymentMethodId: nonCashMethodId,
+              paymentMethodName: _selectedMfsProvider,
+              amount: netPayable,
+              paymentRefNo: _mfsPhoneController.text.trim().isNotEmpty
+                  ? _mfsPhoneController.text.trim()
+                  : null,
+              transactionId: _trxIdController.text.trim().isNotEmpty
+                  ? _trxIdController.text.trim()
+                  : null,
             ),
           );
         }
-      } else if (activeTab == 1) {
-        // Card payment - 100% of payment via single channel
-        paymentLines.add(
-          PaymentLineModel.create(
-            paymentMethodId: nonCashMethodId,
-            paymentMethodName: 'Card',
-            amount: totalDue,
-            cardBrand: _selectedCardType,
-            cardNo: _cardDigitsController.text.trim().isNotEmpty
-                ? _cardDigitsController.text.trim()
-                : null,
-            authCode: _cardAuthCodeController.text.trim().isNotEmpty
-                ? _cardAuthCodeController.text.trim()
-                : null,
-          ),
-        );
-      } else {
-        // bKash / MFS payment - 100% of payment via single channel
-        paymentLines.add(
-          PaymentLineModel.create(
-            paymentMethodId: nonCashMethodId,
-            paymentMethodName: _selectedMfsProvider,
-            amount: totalDue,
-            paymentRefNo: _mfsPhoneController.text.trim().isNotEmpty
-                ? _mfsPhoneController.text.trim()
-                : null,
-            transactionId: _trxIdController.text.trim().isNotEmpty
-                ? _trxIdController.text.trim()
-                : null,
-          ),
-        );
       }
 
       final sessionId = sessionState.activeSession?.id ??
           sessionState.selectedConfig?.currentSessionId ??
           0;
-      final partnerId = cartState.customer?.id;
+      // Odoo's Customer Account (split_transactions=True) requires a partner_id.
+      final partnerId = cartState.customer?.id ?? (appliedCredit > 0 ? 1 : null);
       final userId = authState.userId ?? 2;
 
       final orderLines = cartState.items
@@ -283,16 +304,20 @@ class _CheckoutPaymentScreenState extends ConsumerState<CheckoutPaymentScreen>
   Widget build(BuildContext context) {
     final cartState = ref.watch(cartProvider);
     final totalDue = cartState.grandTotal;
+    final hasReplacementCredit = cartState.hasReplacementCredit;
+    final appliedCredit = cartState.appliedCustomerAccountCredit;
+    final netPayable = cartState.netPayableAfterCredit;
+    final unusedCredit = cartState.unusedReplacementCredit;
 
-    // Auto-initialize cash tendered to totalDue if not edited
-    if (!_hasUserEditedCash && _tenderedBuffer == '0' && totalDue > 0) {
-      _tenderedBuffer = totalDue.round().toString();
+    // Auto-initialize cash tendered to netPayable (auto-adjusted for replacement credit)
+    if (!_hasUserEditedCash && _tenderedBuffer == '0' && netPayable > 0) {
+      _tenderedBuffer = netPayable.round().toString();
     }
 
     final isBangla = ref.watch(localeProvider).languageCode == 'bn';
     final tenderedAmount = _getTenderedAmount();
-    final changeDue = (tenderedAmount - totalDue).clamp(0.0, double.infinity);
-    final remainingBalance = (totalDue - tenderedAmount).clamp(0.0, double.infinity);
+    final changeDue = (tenderedAmount - netPayable).clamp(0.0, double.infinity);
+    final remainingBalance = (netPayable - tenderedAmount).clamp(0.0, double.infinity);
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -353,48 +378,154 @@ class _CheckoutPaymentScreenState extends ConsumerState<CheckoutPaymentScreen>
               )
             : Column(
                 children: [
-                  // Total Due Header Banner
+                  // Total Due Header Banner (with Automatic Customer Account Adjustment if active)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.md,
                       vertical: AppSpacing.sm,
                     ),
                     color: AppColors.surfaceDark,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isBangla
-                                    ? 'মোট পরিশোধযোগ্য'
-                                    : 'Total Amount Due',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.caption.copyWith(
-                                  color: Colors.white70,
-                                  letterSpacing: 0.8,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    hasReplacementCredit
+                                        ? (isBangla
+                                            ? 'বাকি পরিশোধযোগ্য (স্বয়ংক্রিয় সমন্বয়ের পর)'
+                                            : 'Net Payable (After Auto Account Adj.)')
+                                        : (isBangla
+                                            ? 'মোট পরিশোধযোগ্য'
+                                            : 'Total Amount Due'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.caption.copyWith(
+                                      color: Colors.white70,
+                                      letterSpacing: 0.6,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.md),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                CurrencyFormatter.formatBDT(netPayable),
+                                style: AppTypography.heading1.copyWith(
+                                  color: AppColors.emerald,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 26,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: AppSpacing.md),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            CurrencyFormatter.formatBDT(totalDue),
-                            style: AppTypography.heading1.copyWith(
-                              color: AppColors.emerald,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 26,
+                        if (hasReplacementCredit) ...[
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.emerald.withValues(alpha: 0.16),
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusSm),
+                              border: Border.all(
+                                color: AppColors.emerald.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      isBangla
+                                          ? 'নতুন অর্ডার মোট:'
+                                          : 'Order Total:',
+                                      style: AppTypography.caption.copyWith(
+                                        color: Colors.white70,
+                                      ),
+                                    ),
+                                    Text(
+                                      CurrencyFormatter.formatBDT(totalDue),
+                                      style: AppTypography.caption.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        isBangla
+                                            ? 'কাস্টমার অ্যাকাউন্ট সমন্বয় (স্বয়ংক্রিয়):'
+                                            : 'Customer Account Auto-Adjusted:',
+                                        style: AppTypography.caption.copyWith(
+                                          color: const Color(0xFF6EE7B7),
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      CurrencyFormatter.formatBDTSigned(
+                                        -appliedCredit,
+                                      ),
+                                      style: AppTypography.caption.copyWith(
+                                        color: const Color(0xFF6EE7B7),
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (unusedCredit > 0) ...[
+                                  const SizedBox(height: 2),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        isBangla
+                                            ? 'অবশিষ্ট অ্যাকাউন্ট ব্যালেন্স:'
+                                            : 'Remaining Account Credit:',
+                                        style: AppTypography.caption.copyWith(
+                                          color: Colors.white70,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                      Text(
+                                        CurrencyFormatter.formatBDT(
+                                          unusedCredit,
+                                        ),
+                                        style: AppTypography.caption.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -431,9 +562,9 @@ class _CheckoutPaymentScreenState extends ConsumerState<CheckoutPaymentScreen>
                     child: TabBarView(
                       controller: _tabController,
                       children: [
-                        _buildCashTab(totalDue, tenderedAmount, changeDue, remainingBalance, isBangla),
-                        _buildCardTab(totalDue, isBangla),
-                        _buildBkashTab(totalDue, isBangla),
+                        _buildCashTab(netPayable, tenderedAmount, changeDue, remainingBalance, isBangla),
+                        _buildCardTab(netPayable, isBangla),
+                        _buildBkashTab(netPayable, isBangla),
                       ],
                     ),
                   ),

@@ -330,7 +330,15 @@ class ReceiptPdfService {
               ],
               pw.Divider(thickness: 0.6, borderStyle: pw.BorderStyle.dashed),
               pw.SizedBox(height: 4),
-              _totalRow('Subtotal', _formatAmount(subtotalExcl)),
+              if (!effectiveRefund && order.totalDiscountAmount > 0) ...[
+                _totalRow('Subtotal (Gross)', _formatAmount(order.grossSubtotal)),
+                _totalRow(
+                  'Discount',
+                  '-${_formatAmount(order.totalDiscountAmount)}',
+                  bold: true,
+                ),
+              ] else
+                _totalRow('Subtotal', _formatAmount(subtotalExcl)),
               _totalRow('Tax / VAT', _formatAmount(order.amountTax)),
               pw.SizedBox(height: 2),
               _totalRow(
@@ -722,7 +730,7 @@ class ReceiptPdfService {
       ),
       (
         isBangla ? 'অর্ডার প্রতি বই' : 'Books per Order',
-        data.booksPerOrder.toStringAsFixed(2),
+        CurrencyFormatter.formatDecimal(data.booksPerOrder),
         false,
       ),
       (

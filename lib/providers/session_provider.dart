@@ -24,12 +24,22 @@ class PosSessionState {
     this.errorMessage,
   });
 
+  /// Returns whether a payment method map represents Odoo's Customer Account (`pay_later`).
+  static bool isCustomerAccountMethod(Map<String, dynamic> method) {
+    final type = (method['type'] ?? '').toString().toLowerCase();
+    final name = (method['name'] ?? '').toString().toLowerCase();
+    return type == 'pay_later' ||
+        method['split_transactions'] == true ||
+        name.contains('customer account');
+  }
+
   /// Resolves a valid Cash payment method ID enabled for the active counter.
   int resolveCashMethodId() {
     final allowed = selectedConfig?.paymentMethodIds ?? const [];
     for (final m in paymentMethods) {
       final id = m['id'] as int?;
-      final isCash = m['is_cash_count'] == true;
+      final isCash = m['is_cash_count'] == true ||
+          (m['type'] ?? '').toString().toLowerCase() == 'cash';
       if (id != null && isCash && (allowed.isEmpty || allowed.contains(id))) {
         return id;
       }
@@ -37,17 +47,61 @@ class PosSessionState {
     return allowed.isNotEmpty ? allowed.first : 1;
   }
 
-  /// Resolves a valid Card/MFS (non-cash) payment method ID enabled for the active counter.
+  /// Resolves a valid Card/MFS (non-cash, non-pay_later) payment method ID enabled for the active counter.
   int resolveNonCashMethodId() {
     final allowed = selectedConfig?.paymentMethodIds ?? const [];
     for (final m in paymentMethods) {
       final id = m['id'] as int?;
-      final isCash = m['is_cash_count'] == true;
-      if (id != null && !isCash && (allowed.isEmpty || allowed.contains(id))) {
+      final isCash = m['is_cash_count'] == true ||
+          (m['type'] ?? '').toString().toLowerCase() == 'cash';
+      if (id != null &&
+          !isCash &&
+          !isCustomerAccountMethod(m) &&
+          (allowed.isEmpty || allowed.contains(id))) {
         return id;
       }
     }
     return allowed.isNotEmpty ? allowed.first : 2;
+  }
+
+  /// Resolves Odoo's Customer Account (`pay_later` / `split_transactions`) payment method ID
+  /// enabled for the active counter (used for automatic replacement credit adjustment).
+  int resolveCustomerAccountMethodId() {
+    final allowed = selectedConfig?.paymentMethodIds ?? const [];
+    for (final m in paymentMethods) {
+      final id = m['id'] as int?;
+      if (id != null &&
+          isCustomerAccountMethod(m) &&
+          (allowed.isEmpty || allowed.contains(id))) {
+        return id;
+      }
+    }
+    // Fallback if paymentMethods haven't loaded yet (standard Odoo ID 3 on demostore)
+    if (allowed.contains(3)) return 3;
+    return 3;
+  }
+
+  /// Resolves display name for the Customer Account payment method.
+  String resolveCustomerAccountMethodName() {
+    final id = resolveCustomerAccountMethodId();
+    for (final m in paymentMethods) {
+      if (m['id'] == id && m['name'] is String && (m['name'] as String).isNotEmpty) {
+        return m['name'] as String;
+      }
+    }
+    return 'Customer Account';
+  }
+
+  /// Resolves display name for any payment method ID.
+  String resolveMethodName(int methodId, {String fallback = 'Payment'}) {
+    for (final m in paymentMethods) {
+      if (m['id'] == methodId &&
+          m['name'] is String &&
+          (m['name'] as String).isNotEmpty) {
+        return m['name'] as String;
+      }
+    }
+    return fallback;
   }
 
   PosSessionState copyWith({
