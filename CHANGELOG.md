@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.0] - 2026-12-17
+
+### Changed & Added
+- **Production Readiness & Live Server Database Selection**:
+  - Updated the 5-tap Server & DB Connection dialog so entering a Connection URI discovers and lists available databases from the server (`/web/database/list`, `/jsonrpc`, or subdomain probe fallback) for selection.
+  - Replaced all pre-filled demo login and server defaults (`demostore.metaposbd.com`, `demostore`, `admin`) with empty production inputs and clean `hintText` placeholders.
+  - Replaced remaining demo labels across Dashboard (`Cloud Synced`, live store name), Catalog (`Counter` / live config name), Receipts (`userName`, live POS name), Order Detail, and Thermal Printer headers (`MetaPOS BD`).
+
+---
+
 ## [1.0.9] - 2026-12-17
 
 ### Changed & Fixed

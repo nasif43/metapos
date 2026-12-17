@@ -7,8 +7,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/dashboard_model.dart';
+import '../../../providers/auth_provider.dart';
 import '../../../providers/catalog_provider.dart';
 import '../../../providers/dashboard_provider.dart';
+import '../../../providers/session_provider.dart';
 import '../../widgets/brand_logo.dart';
 import '../../widgets/language_toggle_button.dart';
 import '../../widgets/sales_report_sheet.dart';
@@ -719,13 +721,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     DashboardState dashboardState,
   ) {
     final data = dashboardState.data;
+    final authState = ref.watch(authSessionProvider);
+    final sessionState = ref.watch(sessionProvider);
     final activeSession = data.sessions.isNotEmpty ? data.sessions.first : null;
+    final storeTitle = (authState.companyName != null &&
+            authState.companyName!.isNotEmpty)
+        ? authState.companyName!
+        : (sessionState.selectedConfig?.name.isNotEmpty == true
+            ? sessionState.selectedConfig!.name
+            : 'MetaPOS BD');
     final stallTitle = activeSession != null
         ? '${activeSession.config} (${activeSession.name})'
-        : (isBangla ? 'বইমেলা স্টল নং ১' : 'Book Fair Stall #1');
+        : (sessionState.selectedConfig?.name ??
+            (isBangla ? 'সক্রিয় কাউন্টার' : 'Active Counter'));
     final sessionStatus = activeSession != null
         ? '${activeSession.stateLabel} • ${activeSession.user}'
-        : (isBangla ? 'লাইভ সেশন সক্রিয়' : 'Live Session Active');
+        : (isBangla ? 'লাইভ সেশন' : 'Live Session');
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -799,7 +810,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
-            isBangla ? 'অমর একুশে বইমেলা ২০২৬' : 'Amar Ekushey Boi Mela 2026',
+            storeTitle,
             style: AppTypography.heading1.copyWith(
               color: Colors.white,
               fontSize: 20,
@@ -811,7 +822,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 ? (isBangla
                     ? 'মোট সেশন কালেকশন: ${CurrencyFormatter.formatBDT(activeSession.revenue)} (${activeSession.orders} টি অর্ডার)'
                     : 'Total Session: ${CurrencyFormatter.formatBDT(activeSession.revenue)} (${activeSession.orders} orders)')
-                : (isBangla ? 'বইমেলা রেজিস্টার' : 'Book Fair Register'),
+                : (isBangla ? 'সক্রিয় পিওএস রেজিস্টার' : 'Active POS Register'),
             style: AppTypography.bodyRegularBengali.copyWith(
               color: Colors.white70,
               fontSize: 13,
@@ -839,7 +850,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      isBangla ? 'ডেমো স্টোর সিঙ্কড' : 'Demo Store Synced',
+                      isBangla ? 'ক্লাউড সিঙ্কড' : 'Cloud Synced',
                       style: const TextStyle(
                         fontSize: 11,
                         color: Colors.white,

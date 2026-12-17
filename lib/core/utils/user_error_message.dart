@@ -13,6 +13,15 @@ class UserErrorMessage {
 
     final raw = error.toString().toLowerCase();
 
+    // 0. Server or database not configured / invalid URI
+    if (raw.contains('server url is not configured') ||
+        raw.contains('invalid server') ||
+        raw.contains('database not found')) {
+      return isBangla
+          ? 'সার্ভার বা ডেটাবেস সংযোগ সঠিক নয়। অনুগ্রহ করে সংযোগ তথ্য যাচাই করুন।'
+          : 'Server or database configuration is invalid. Please check your connection settings.';
+    }
+
     // 1. Network / Connectivity / Timeout errors
     if (raw.contains('socketexception') ||
         raw.contains('failed host lookup') ||

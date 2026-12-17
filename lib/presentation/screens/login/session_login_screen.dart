@@ -17,10 +17,10 @@ import '../../widgets/language_toggle_button.dart';
 
 /// Screen 1: SessionLoginScreen (`/login`)
 ///
-/// Simplified login featuring:
-/// - Username + Password
-/// - Dynamic Book Store (`pos.config`) selection fetched from Odoo Web (zero hardcoded fallback names)
-/// - Hidden Server URL & Database settings revealed only after tapping the header/logo 5 times
+/// Production login featuring:
+/// - Empty initial fields with production placeholders (zero hardcoded demo credentials)
+/// - Username + Password & dynamic Web Book Store (`pos.config`) selection
+/// - Hidden Server URI & Database selector revealed after tapping the header/logo 5 times
 class SessionLoginScreen extends ConsumerStatefulWidget {
   const SessionLoginScreen({super.key});
 
@@ -29,15 +29,12 @@ class SessionLoginScreen extends ConsumerStatefulWidget {
 }
 
 class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
-  static const String _defaultServerUrl = 'https://demostore.metaposbd.com';
-  static const String _defaultDbName = 'demostore';
-
   final _formKey = GlobalKey<FormState>();
 
-  final _serverController = TextEditingController(text: _defaultServerUrl);
-  final _dbController = TextEditingController(text: _defaultDbName);
-  final _usernameController = TextEditingController(text: 'admin');
-  final _passwordController = TextEditingController(text: 'admin');
+  final _serverController = TextEditingController();
+  final _dbController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
   int? _selectedConfigId;
@@ -46,7 +43,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
   bool _isLoggingIn = false;
   bool _isLoadingStores = false;
 
-  // 5-tap secret gesture state for Server URL & DB Connection dialog
+  // 5-tap secret gesture state for Server URI & DB Selection dialog
   int _secretTapCount = 0;
   DateTime? _lastSecretTapAt;
 
@@ -66,6 +63,10 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
     _passwordController.dispose();
     super.dispose();
   }
+
+  bool get _hasServerConfig =>
+      _serverController.text.trim().isNotEmpty &&
+      _dbController.text.trim().isNotEmpty;
 
   Future<void> _restorePersistedLoginContext() async {
     try {
@@ -104,15 +105,16 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
             : ref.read(authSessionProvider).companyName;
       });
 
-      // If already authenticated (e.g. returned to login while online), sync live stores from web
+      // If already authenticated online, refresh live book stores from web
       if (ref.read(authSessionProvider).isAuthenticated &&
-          ref.read(connectivityProvider)) {
+          ref.read(connectivityProvider) &&
+          _hasServerConfig) {
         await ref.read(sessionProvider.notifier).loadConfigs();
         if (!mounted) return;
         _syncSelectedConfigFromProvider();
       }
     } catch (_) {
-      // Fail safely in lightweight test environments without FFI SQLite.
+      // Fail safely in lightweight widget tests without FFI SQLite.
     }
   }
 
@@ -154,90 +156,338 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
         TextEditingController(text: _serverController.text);
     final tempDbController = TextEditingController(text: _dbController.text);
 
+    List<String> availableDbs = _dbController.text.trim().isNotEmpty
+        ? [_dbController.text.trim()]
+        : [];
+    String? selectedDb =
+        _dbController.text.trim().isNotEmpty ? _dbController.text.trim() : null;
+    bool isFetching = false;
+    bool hasFetched = false;
+    bool showManualDbInput = false;
+    String? fetchError;
+    bool triggeredInitialFetch = false;
+
     await showDialog<void>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.dns_rounded, color: AppColors.emerald, size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  isBangla ? 'সার্ভার ও ডেটাবেস সংযোগ' : 'Server & DB Connection',
-                  style: AppTypography.heading2.copyWith(fontSize: 17),
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                key: const ValueKey('server_url_field'),
-                controller: tempServerController,
-                keyboardType: TextInputType.url,
-                decoration: InputDecoration(
-                  labelText: isBangla ? 'সার্ভার ঠিকানা' : 'Server URL',
-                  prefixIcon: const Icon(Icons.dns_rounded),
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const ValueKey('db_name_field'),
-                controller: tempDbController,
-                decoration: InputDecoration(
-                  labelText: isBangla ? 'ডেটাবেসের নাম' : 'Database Name',
-                  prefixIcon: const Icon(Icons.storage_rounded),
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(isBangla ? 'বাতিল' : 'Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.emerald,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () async {
-                final newServer = tempServerController.text.trim();
-                final newDb = tempDbController.text.trim();
-                final changed = newServer != _serverController.text.trim() ||
-                    newDb != _dbController.text.trim();
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            Future<void> runFetchDbs() async {
+              final rawUri = tempServerController.text.trim();
+              if (rawUri.isEmpty) {
+                setDialogState(() {
+                  fetchError = isBangla
+                      ? 'অনুগ্রহ করে সার্ভারের ঠিকানা লিখুন।'
+                      : 'Please enter a server URI first.';
+                });
+                return;
+              }
 
-                if (newServer.isNotEmpty) {
-                  _serverController.text = newServer;
-                }
-                if (newDb.isNotEmpty) {
-                  _dbController.text = newDb;
-                }
-                await ref
+              setDialogState(() {
+                isFetching = true;
+                fetchError = null;
+              });
+
+              try {
+                final result = await ref
                     .read(authSessionProvider.notifier)
-                    .saveServerAndDbSettings(
-                      serverUrl: _serverController.text,
-                      dbName: _dbController.text,
+                    .fetchAvailableDatabases(
+                      rawUri,
+                      candidateDb: tempDbController.text.trim(),
                     );
-                if (changed) {
-                  await ref.read(sessionProvider.notifier).clearCachedConfigs();
-                  if (mounted) {
-                    setState(() {
-                      _selectedConfigId = null;
-                      _hasExplicitStorePick = false;
-                      _cachedStoreName = null;
-                    });
+                if (!ctx.mounted) return;
+
+                tempServerController.text = result.normalizedUrl;
+                final dbs = result.databases;
+                String? nextSelected = selectedDb;
+                if (dbs.isNotEmpty) {
+                  if (nextSelected == null || !dbs.contains(nextSelected)) {
+                    nextSelected = dbs.first;
                   }
+                  tempDbController.text = nextSelected;
                 }
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: Text(isBangla ? 'সংরক্ষণ' : 'Save'),
-            ),
-          ],
+
+                setDialogState(() {
+                  availableDbs = dbs;
+                  selectedDb = nextSelected;
+                  isFetching = false;
+                  hasFetched = true;
+                  showManualDbInput = dbs.isEmpty;
+                });
+              } catch (e) {
+                if (!ctx.mounted) return;
+                setDialogState(() {
+                  isFetching = false;
+                  hasFetched = true;
+                  availableDbs = const [];
+                  showManualDbInput = true;
+                  fetchError = UserErrorMessage.format(e, isBangla: isBangla);
+                });
+              }
+            }
+
+            if (!triggeredInitialFetch &&
+                _serverController.text.trim().isNotEmpty) {
+              triggeredInitialFetch = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (ctx.mounted && !isFetching && !hasFetched) {
+                  runFetchDbs();
+                }
+              });
+            }
+
+            final effectiveDb = (showManualDbInput
+                    ? tempDbController.text.trim()
+                    : (selectedDb ?? tempDbController.text.trim()))
+                .trim();
+
+            return AlertDialog(
+              title: Row(
+                children: [
+                  const Icon(Icons.dns_rounded,
+                      color: AppColors.emerald, size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isBangla
+                          ? 'সার্ভার ও ডেটাবেস সংযোগ'
+                          : 'Server & DB Connection',
+                      style: AppTypography.heading2.copyWith(fontSize: 17),
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      key: const ValueKey('server_url_field'),
+                      controller: tempServerController,
+                      keyboardType: TextInputType.url,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => runFetchDbs(),
+                      decoration: InputDecoration(
+                        labelText: isBangla ? 'সার্ভার ইউআরআই' : 'Server URI',
+                        hintText: 'https://store.example.com',
+                        prefixIcon: const Icon(Icons.dns_rounded),
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    OutlinedButton.icon(
+                      key: const ValueKey('fetch_databases_btn'),
+                      onPressed: isFetching ? null : runFetchDbs,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.emeraldDark,
+                        side: const BorderSide(color: AppColors.emerald),
+                      ),
+                      icon: isFetching
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.emerald,
+                              ),
+                            )
+                          : const Icon(Icons.storage_rounded, size: 18),
+                      label: Text(
+                        isFetching
+                            ? (isBangla
+                                ? 'ডেটাবেস খোঁজা হচ্ছে...'
+                                : 'Loading databases...')
+                            : (isBangla
+                                ? 'উপলব্ধ ডেটাবেস দেখুন'
+                                : 'Load Available Databases'),
+                      ),
+                    ),
+                    if (fetchError != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.sm),
+                        decoration: BoxDecoration(
+                          color: AppColors.statusOutOfStockBg,
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusSm),
+                          border: Border.all(
+                            color: AppColors.statusOutOfStock
+                                .withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Text(
+                          fetchError!,
+                          style: AppTypography.captionBengali.copyWith(
+                            color: AppColors.statusOutOfStock,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (availableDbs.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              isBangla
+                                  ? 'ডেটাবেস নির্বাচন করুন'
+                                  : 'Select Database',
+                              style: AppTypography.caption.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              setDialogState(() {
+                                showManualDbInput = !showManualDbInput;
+                              });
+                            },
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              showManualDbInput
+                                  ? (isBangla ? 'তালিকা দেখুন' : 'Show List')
+                                  : (isBangla
+                                      ? 'অন্য নাম লিখুন'
+                                      : 'Enter Manually'),
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.emeraldDark,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!showManualDbInput)
+                        RadioGroup<String>(
+                          groupValue: selectedDb,
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                selectedDb = val;
+                                tempDbController.text = val;
+                              });
+                            }
+                          },
+                          child: Column(
+                            children: availableDbs
+                                .map(
+                                  (db) => RadioListTile<String>(
+                                    key: ValueKey('db_option_$db'),
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    value: db,
+                                    fillColor: WidgetStateProperty.resolveWith(
+                                      (states) =>
+                                          states.contains(WidgetState.selected)
+                                              ? AppColors.emerald
+                                              : AppColors.textSecondary,
+                                    ),
+                                    title: Text(
+                                      db,
+                                      style: AppTypography.bodyMedium.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ),
+                    ],
+                    if (showManualDbInput) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      if (hasFetched && availableDbs.isEmpty && fetchError == null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8.0),
+                          child: Text(
+                            isBangla
+                                ? 'সার্ভার স্বয়ংক্রিয়ভাবে ডেটাবেস তালিকা দেয়নি। ডেটাবেসের নাম লিখুন:'
+                                : 'Server restricts database listing. Enter your database name:',
+                            style: AppTypography.captionBengali.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      TextField(
+                        key: const ValueKey('db_name_field'),
+                        controller: tempDbController,
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: InputDecoration(
+                          labelText:
+                              isBangla ? 'ডেটাবেসের নাম' : 'Database Name',
+                          hintText: isBangla
+                              ? 'যেমন: my_store_db'
+                              : 'e.g. my_store_db',
+                          prefixIcon: const Icon(Icons.storage_rounded),
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(isBangla ? 'বাতিল' : 'Cancel'),
+                ),
+                ElevatedButton(
+                  key: const ValueKey('save_server_config_btn'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.emerald,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: effectiveDb.isEmpty ||
+                          tempServerController.text.trim().isEmpty
+                      ? null
+                      : () async {
+                          final newServer = AuthSessionNotifier.normalizeServerUrl(
+                            tempServerController.text,
+                          );
+                          final newDb = effectiveDb;
+                          final changed =
+                              newServer != _serverController.text.trim() ||
+                                  newDb != _dbController.text.trim();
+
+                          _serverController.text = newServer;
+                          _dbController.text = newDb;
+
+                          await ref
+                              .read(authSessionProvider.notifier)
+                              .saveServerAndDbSettings(
+                                serverUrl: newServer,
+                                dbName: newDb,
+                              );
+                          if (changed) {
+                            await ref
+                                .read(sessionProvider.notifier)
+                                .clearCachedConfigs();
+                            if (mounted) {
+                              setState(() {
+                                _selectedConfigId = null;
+                                _hasExplicitStorePick = false;
+                                _cachedStoreName = null;
+                              });
+                            }
+                          }
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                  child: Text(isBangla ? 'সংরক্ষণ' : 'Save'),
+                ),
+              ],
+            );
+          },
         );
       },
     ).whenComplete(() {
@@ -246,10 +496,35 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
     });
   }
 
+  void _showConfigureServerPrompt(bool isBangla) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.surfaceDark,
+        action: SnackBarAction(
+          label: isBangla ? 'সেট করুন' : 'Configure',
+          textColor: AppColors.mint,
+          onPressed: () => _showServerConnectionDialog(isBangla),
+        ),
+        content: Text(
+          isBangla
+              ? 'প্রথমে সার্ভার ও ডেটাবেস সংযোগ সেট করুন (লোগোতে ৫ বার ট্যাপ করুন)।'
+              : 'Configure your server URI & database first (tap the logo 5 times).',
+          style: const TextStyle(color: Colors.white),
+        ),
+      ),
+    );
+  }
+
   /// Fetches live book stores (`pos.config`) directly from Odoo Web using current credentials.
   Future<void> _fetchBookStoresFromWeb() async {
     if (_isLoadingStores || _isLoggingIn) return;
     final isBangla = ref.read(localeProvider).languageCode == 'bn';
+
+    if (!_hasServerConfig) {
+      _showConfigureServerPrompt(isBangla);
+      return;
+    }
+
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
 
@@ -295,7 +570,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
         return;
       }
 
-      await _persistCredentialsAndCompany();
+      await _persistServerAndCompany();
       await ref.read(sessionProvider.notifier).loadConfigs();
       if (!mounted) return;
       _syncSelectedConfigFromProvider();
@@ -315,7 +590,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
     }
   }
 
-  Future<void> _persistCredentialsAndCompany() async {
+  Future<void> _persistServerAndCompany() async {
     final server = _serverController.text.trim();
     final db = _dbController.text.trim();
     final company = ref.read(authSessionProvider).companyName;
@@ -415,10 +690,16 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
     if (!(_formKey.currentState?.validate() ?? true)) return;
 
     final isBangla = ref.read(localeProvider).languageCode == 'bn';
+
+    final isOnline = ref.read(connectivityProvider);
+    if (isOnline && !_hasServerConfig) {
+      _showConfigureServerPrompt(isBangla);
+      return;
+    }
+
     setState(() => _isLoggingIn = true);
 
     try {
-      final isOnline = ref.read(connectivityProvider);
       if (!isOnline) {
         // Latent offline-first fallback when device has no internet connection
         ref.read(authSessionProvider.notifier).toggleOfflineMode(true);
@@ -445,7 +726,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
 
       if (success) {
         ref.read(authSessionProvider.notifier).toggleOfflineMode(false);
-        await _persistCredentialsAndCompany();
+        await _persistServerAndCompany();
 
         // Always fetch live Book Stores (pos.config) & payment methods from web
         await ref.read(sessionProvider.notifier).loadConfigs();
@@ -557,7 +838,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Tap header/logo 5 times to reveal Server URL & DB Connection settings
+                    // Tap header/logo 5 times to configure Server URI & select Database
                     GestureDetector(
                       key: const ValueKey('server_connection_tap_target'),
                       behavior: HitTestBehavior.opaque,
@@ -611,6 +892,9 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                                 labelText: isBangla
                                     ? 'ব্যবহারকারীর নাম'
                                     : 'Username',
+                                hintText: isBangla
+                                    ? 'আপনার ইউজারনেম বা ইমেইল লিখুন'
+                                    : 'Enter your username or email',
                                 prefixIcon:
                                     const Icon(Icons.person_outline_rounded),
                               ),
@@ -629,6 +913,9 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                                   : null,
                               decoration: InputDecoration(
                                 labelText: isBangla ? 'পাসওয়ার্ড' : 'Password',
+                                hintText: isBangla
+                                    ? 'আপনার পাসওয়ার্ড লিখুন'
+                                    : 'Enter your password',
                                 prefixIcon:
                                     const Icon(Icons.lock_outline_rounded),
                                 suffixIcon: IconButton(
@@ -790,8 +1077,8 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                                     Expanded(
                                       child: Text(
                                         isBangla
-                                            ? 'সাইন ইন করলে ওয়েব থেকে বুক স্টোরের নাম লোড হবে।'
-                                            : 'Book store names will load from the web on sign in.',
+                                            ? 'সাইন ইন করলে ওয়েব থেকে বুক স্টোরের তালিকা লোড হবে।'
+                                            : 'Book stores will load from the server on sign in.',
                                         style:
                                             AppTypography.captionBengali.copyWith(
                                           color: AppColors.textSecondary,

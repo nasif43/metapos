@@ -356,14 +356,14 @@ class OrderSuccessReceiptScreen extends ConsumerWidget {
                                   children: [
                                     Flexible(
                                       child: Text(
-                                        'Cashier: Administrator',
+                                        'Cashier: ${authState.userName ?? "Cashier"}',
                                         style: AppTypography.caption,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                     Flexible(
                                       child: Text(
-                                        'POS: Book Fair',
+                                        'POS: $storeName',
                                         style: AppTypography.caption,
                                         overflow: TextOverflow.ellipsis,
                                       ),

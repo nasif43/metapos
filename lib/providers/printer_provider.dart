@@ -134,8 +134,8 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
 
     final now = DateTime.now();
     final receiptText = [
-      'মেটাপস বুক ফেয়ার স্টল',
-      'Amar Ekushey Boi Mela • Dhaka',
+      'MetaPOS BD',
+      'Smart Retail POS',
       sep,
       '*** TEST RECEIPT / টেস্ট রসিদ ***',
       'Printer: ${state.selectedDevice?.name ?? "ESC/POS"}',
@@ -180,8 +180,7 @@ class PrinterNotifier extends StateNotifier<PrinterState> {
     }).join('\n');
 
     final receiptText = [
-      'মেটাপস বুক ফেয়ার স্টল',
-      'বাংলা একাডেমি প্রাঙ্গণ, ঢাকা',
+      'MetaPOS BD',
       sep,
       'Date: ${order.createdAt.toIso8601String().substring(0, 16)}',
       'Ref: ${order.posReference}',

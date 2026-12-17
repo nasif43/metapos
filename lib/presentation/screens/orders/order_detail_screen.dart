@@ -9,6 +9,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/order_model.dart';
 import '../../../data/repositories/order_repository.dart';
+import '../../../providers/auth_provider.dart';
 import '../../../providers/return_order_provider.dart';
 import '../../widgets/language_toggle_button.dart';
 import '../../widgets/receipt_action_bar.dart';
@@ -190,7 +191,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
 
 // ─── Order Header Card ───────────────────────────────────────────────────────
 
-class _OrderHeaderCard extends StatelessWidget {
+class _OrderHeaderCard extends ConsumerWidget {
   final OrderModel order;
   final String dateStr;
   final bool isBangla;
@@ -202,7 +203,7 @@ class _OrderHeaderCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -258,7 +259,8 @@ class _OrderHeaderCard extends StatelessWidget {
           _InfoRow(
             icon: Icons.person_outline_rounded,
             label: isBangla ? 'ক্যাশিয়ার:' : 'Cashier:',
-            value: 'Administrator',
+            value: ref.watch(authSessionProvider).userName ??
+                (isBangla ? 'ক্যাশিয়ার' : 'Cashier'),
           ),
           const Divider(height: AppSpacing.md, color: AppColors.border),
           if (!order.isRefund && order.totalDiscountAmount > 0) ...[

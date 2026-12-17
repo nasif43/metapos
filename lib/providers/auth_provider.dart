@@ -5,6 +5,8 @@ import '../data/local/database_helper.dart';
 import '../data/remote/json_rpc_client.dart';
 import '../data/remote/odoo_auth_service.dart';
 
+export '../data/remote/odoo_auth_service.dart' show DatabaseDiscoveryResult;
+
 /// Persisted connection & web store context loaded from local storage.
 class PersistedLoginSettings {
   final String? serverUrl;
@@ -75,9 +77,9 @@ class AuthSessionState {
   }
 }
 
-/// Provider for shared Odoo JSON-RPC client.
+/// Provider for shared Odoo JSON-RPC client. Starts unconfigured until set or restored.
 final jsonRpcClientProvider = Provider<OdooJsonRpcClient>((ref) {
-  return OdooJsonRpcClient(baseUrl: 'https://demostore.metaposbd.com');
+  return OdooJsonRpcClient(baseUrl: '');
 });
 
 /// Provider for Odoo authentication remote service.
@@ -149,7 +151,22 @@ class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
     ]);
   }
 
-  /// Authenticates user against Odoo 19 backend.
+  /// Normalizes user-entered server URIs (adds `https://` when omitted).
+  static String normalizeServerUrl(String rawUrl) =>
+      OdooAuthService.normalizeServerUrl(rawUrl);
+
+  /// Discovers available databases for [serverUrl].
+  Future<DatabaseDiscoveryResult> fetchAvailableDatabases(
+    String serverUrl, {
+    String? candidateDb,
+  }) async {
+    return await authService.fetchDatabases(
+      serverUrl,
+      candidateDb: candidateDb,
+    );
+  }
+
+  /// Authenticates user against Odoo backend.
   Future<bool> login({
     required String baseUrl,
     required String db,

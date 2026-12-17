@@ -10,6 +10,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/product_model.dart';
 import '../../../providers/cart_provider.dart';
 import '../../../providers/catalog_provider.dart';
+import '../../../providers/session_provider.dart';
 import '../../../providers/sync_queue_provider.dart';
 import '../../widgets/barcode_scanner_sheet.dart';
 import '../../widgets/book_cover_image.dart';
@@ -367,13 +368,22 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
                       ),
                     ),
                     const SizedBox(width: 5),
-                    Text(
-                      isBangla ? 'স্টল নং ১' : 'Stall #1',
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.emeraldDark,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11,
-                      ),
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final configName = ref.watch(
+                          sessionProvider.select((s) => s.selectedConfig?.name),
+                        );
+                        return Text(
+                          (configName != null && configName.isNotEmpty)
+                              ? configName
+                              : (isBangla ? 'কাউন্টার' : 'Counter'),
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.emeraldDark,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

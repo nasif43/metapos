@@ -77,9 +77,16 @@ class OdooJsonRpcClient {
     sessionId = id;
   }
 
-  /// Sets the base URL (e.g. "https://demostore.metaposbd.com").
+  /// Sets the base URL (e.g. "https://store.example.com").
   void setBaseUrl(String url) {
-    baseUrl = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) {
+      baseUrl = '';
+      return;
+    }
+    baseUrl = trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
   }
 
   /// Closes client resources.
@@ -94,11 +101,19 @@ class OdooJsonRpcClient {
     Map<String, String>? headers,
     Duration timeout = const Duration(seconds: 25),
   }) async {
-    final cleanBase =
-        baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    final trimmedBase = baseUrl.trim();
+    if (trimmedBase.isEmpty) {
+      throw const OdooUserException(message: 'Server URL is not configured.');
+    }
+    final cleanBase = trimmedBase.endsWith('/')
+        ? trimmedBase.substring(0, trimmedBase.length - 1)
+        : trimmedBase;
     final cleanEndpoint =
         endpoint.startsWith('/') ? endpoint : '/$endpoint';
-    final uri = Uri.parse('$cleanBase$cleanEndpoint');
+    final uri = Uri.tryParse('$cleanBase$cleanEndpoint');
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      throw const OdooUserException(message: 'Invalid server URL.');
+    }
 
     final requestHeaders = {
       'Content-Type': 'application/json',
