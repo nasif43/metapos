@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
@@ -6,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models/category_model.dart';
 import '../models/partner_model.dart';
+import '../models/pos_config_model.dart';
 import '../models/product_model.dart';
 
 /// Database helper managing SQLite persistence for cached master data and offline orders.
@@ -176,6 +178,14 @@ class DatabaseHelper {
         refunded_order_id INTEGER
       )
     ''');
+
+    // 5. Key-value App Settings & Cached Web Store Configs
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+      )
+    ''');
   }
 
   // --- Products Cache Methods ---
@@ -262,5 +272,82 @@ class DatabaseHelper {
       await _database!.close();
       _database = null;
     }
+  }
+}
+
+/// Extension helpers for `app_settings` persistence and cached web `pos.config` stores.
+/// Defined as an extension so existing test fakes implementing `DatabaseHelper` stay compatible.
+extension DatabaseSettingsExt on DatabaseHelper {
+  Future<void> _ensureSettingsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+      )
+    ''');
+  }
+
+  /// Reads a persisted string setting from `app_settings`, returning null if missing.
+  Future<String?> getSetting(String key) async {
+    try {
+      final db = await database;
+      await _ensureSettingsTable(db);
+      final rows = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: [key],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      return rows.first['value'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Persists or deletes a string setting in `app_settings`.
+  Future<void> setSetting(String key, String? value) async {
+    try {
+      final db = await database;
+      await _ensureSettingsTable(db);
+      if (value == null) {
+        await db.delete('app_settings', where: 'key = ?', whereArgs: [key]);
+      } else {
+        await db.insert(
+          'app_settings',
+          {'key': key, 'value': value},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    } catch (_) {}
+  }
+
+  /// Persists POS configs fetched from Odoo Web so subsequent logins show real store names.
+  Future<void> cachePosConfigs(List<PosConfigModel> configs) async {
+    final encoded = jsonEncode(configs.map((c) => c.toJson()).toList());
+    await setSetting('cached_pos_configs', encoded);
+  }
+
+  /// Reads previously fetched web POS configs, or returns empty list if none exist.
+  Future<List<PosConfigModel>> getCachedPosConfigs() async {
+    try {
+      final raw = await getSetting('cached_pos_configs');
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(PosConfigModel.fromJson)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Clears cached web POS configs (e.g. when server URL or database changes).
+  Future<void> clearCachedPosConfigs() async {
+    await setSetting('cached_pos_configs', null);
+    await setSetting('login_selected_config_id', null);
+    await setSetting('cached_store_name', null);
   }
 }

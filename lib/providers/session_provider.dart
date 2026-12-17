@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/user_error_message.dart';
+import '../data/local/database_helper.dart';
 import '../data/models/pos_config_model.dart';
 import '../data/models/session_model.dart';
 import '../data/remote/odoo_session_service.dart';
@@ -107,6 +108,7 @@ class PosSessionState {
   PosSessionState copyWith({
     List<PosConfigModel>? configs,
     PosConfigModel? selectedConfig,
+    bool clearSelectedConfig = false,
     SessionModel? activeSession,
     bool clearActiveSession = false,
     List<Map<String, dynamic>>? paymentMethods,
@@ -115,7 +117,8 @@ class PosSessionState {
   }) {
     return PosSessionState(
       configs: configs ?? this.configs,
-      selectedConfig: selectedConfig ?? this.selectedConfig,
+      selectedConfig:
+          clearSelectedConfig ? null : (selectedConfig ?? this.selectedConfig),
       activeSession:
           clearActiveSession ? null : (activeSession ?? this.activeSession),
       paymentMethods: paymentMethods ?? this.paymentMethods,
@@ -134,9 +137,56 @@ final sessionServiceProvider = Provider<OdooSessionService>((ref) {
 /// State notifier managing POS register configurations and session operations.
 class PosSessionNotifier extends StateNotifier<PosSessionState> {
   final OdooSessionService sessionService;
+  final DatabaseHelper _dbHelper;
 
-  PosSessionNotifier({required this.sessionService})
-      : super(const PosSessionState());
+  PosSessionNotifier({
+    required this.sessionService,
+    DatabaseHelper? dbHelper,
+  })  : _dbHelper = dbHelper ?? DatabaseHelper(),
+        super(const PosSessionState());
+
+  /// Hydrates previously fetched Odoo Web POS registers from SQLite when state is empty.
+  /// Returns saved config ID if valid, or null.
+  Future<int?> hydrateCachedConfigs() async {
+    if (state.configs.isNotEmpty) {
+      return state.selectedConfig?.id;
+    }
+    final cached = await _dbHelper.getCachedPosConfigs();
+    if (cached.isEmpty || state.configs.isNotEmpty) return null;
+
+    final savedIdStr = await _dbHelper.getSetting('login_selected_config_id');
+    final savedId = savedIdStr != null ? int.tryParse(savedIdStr) : null;
+
+    PosConfigModel? selection = state.selectedConfig;
+    if (savedId != null) {
+      for (final c in cached) {
+        if (c.id == savedId) {
+          selection = c;
+          break;
+        }
+      }
+    }
+    selection ??= cached.firstWhere(
+      (c) => c.hasActiveSession,
+      orElse: () => cached.first,
+    );
+
+    state = state.copyWith(
+      configs: cached,
+      selectedConfig: selection,
+    );
+    return selection.id;
+  }
+
+  /// Clears cached web registers (called when server URL or database changes).
+  Future<void> clearCachedConfigs() async {
+    await _dbHelper.clearCachedPosConfigs();
+    state = state.copyWith(
+      configs: const [],
+      clearSelectedConfig: true,
+      clearActiveSession: true,
+    );
+  }
 
   /// Loads available POS registers and payment methods from Odoo.
   Future<void> loadConfigs() async {
@@ -150,7 +200,26 @@ class PosSessionNotifier extends StateNotifier<PosSessionState> {
       final configs = results[0] as List<PosConfigModel>;
       final methods = results[1] as List<Map<String, dynamic>>;
 
+      // Persist live web book stores to SQLite for future logins.
+      await _dbHelper.cachePosConfigs(configs);
+
       PosConfigModel? defaultSelection = state.selectedConfig;
+      if (defaultSelection != null && !configs.any((c) => c.id == defaultSelection!.id)) {
+        defaultSelection = null;
+      }
+
+      if (defaultSelection == null && configs.isNotEmpty) {
+        final savedIdStr = await _dbHelper.getSetting('login_selected_config_id');
+        final savedId = savedIdStr != null ? int.tryParse(savedIdStr) : null;
+        if (savedId != null) {
+          for (final c in configs) {
+            if (c.id == savedId) {
+              defaultSelection = c;
+              break;
+            }
+          }
+        }
+      }
 
       if (defaultSelection == null && configs.isNotEmpty) {
         // Prefer an already-opened register first, otherwise Book Fair config
@@ -166,6 +235,7 @@ class PosSessionNotifier extends StateNotifier<PosSessionState> {
       state = state.copyWith(
         configs: configs,
         selectedConfig: defaultSelection,
+        clearSelectedConfig: defaultSelection == null,
         paymentMethods: methods,
         isLoading: false,
       );
@@ -187,6 +257,7 @@ class PosSessionNotifier extends StateNotifier<PosSessionState> {
     try {
       final selected = state.configs.firstWhere((c) => c.id == configId);
       state = state.copyWith(selectedConfig: selected);
+      await _dbHelper.setSetting('login_selected_config_id', configId.toString());
 
       if (selected.currentSessionId != null) {
         await refreshSession(selected.currentSessionId!);

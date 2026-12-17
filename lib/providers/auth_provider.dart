@@ -1,8 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/user_error_message.dart';
+import '../data/local/database_helper.dart';
 import '../data/remote/json_rpc_client.dart';
 import '../data/remote/odoo_auth_service.dart';
+
+/// Persisted connection & web store context loaded from local storage.
+class PersistedLoginSettings {
+  final String? serverUrl;
+  final String? dbName;
+  final String? companyName;
+
+  const PersistedLoginSettings({
+    this.serverUrl,
+    this.dbName,
+    this.companyName,
+  });
+}
 
 /// State representation for authentication and current POS session context.
 class AuthSessionState {
@@ -10,6 +24,7 @@ class AuthSessionState {
   final String? sessionId;
   final int? userId;
   final String? userName;
+  final String? companyName;
   final int? activeConfigId;
   final int? activeSessionId;
   final String? sessionState;
@@ -22,6 +37,7 @@ class AuthSessionState {
     this.sessionId,
     this.userId,
     this.userName,
+    this.companyName,
     this.activeConfigId,
     this.activeSessionId,
     this.sessionState,
@@ -35,6 +51,7 @@ class AuthSessionState {
     String? sessionId,
     int? userId,
     String? userName,
+    String? companyName,
     int? activeConfigId,
     int? activeSessionId,
     String? sessionState,
@@ -47,6 +64,7 @@ class AuthSessionState {
       sessionId: sessionId ?? this.sessionId,
       userId: userId ?? this.userId,
       userName: userName ?? this.userName,
+      companyName: companyName ?? this.companyName,
       activeConfigId: activeConfigId ?? this.activeConfigId,
       activeSessionId: activeSessionId ?? this.activeSessionId,
       sessionState: sessionState ?? this.sessionState,
@@ -71,9 +89,65 @@ final authServiceProvider = Provider<OdooAuthService>((ref) {
 /// State notifier managing user authentication and active register session.
 class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
   final OdooAuthService authService;
+  final DatabaseHelper _dbHelper;
 
-  AuthSessionNotifier({required this.authService})
-      : super(const AuthSessionState());
+  AuthSessionNotifier({
+    required this.authService,
+    DatabaseHelper? dbHelper,
+  })  : _dbHelper = dbHelper ?? DatabaseHelper(),
+        super(const AuthSessionState());
+
+  /// Loads saved server URL, database name, and web store name from SQLite.
+  Future<PersistedLoginSettings> loadPersistedLoginSettings() async {
+    final results = await Future.wait([
+      _dbHelper.getSetting('login_server_url'),
+      _dbHelper.getSetting('login_db_name'),
+      _dbHelper.getSetting('cached_store_name'),
+    ]);
+
+    final serverUrl = results[0];
+    if (serverUrl != null && serverUrl.trim().isNotEmpty) {
+      authService.client.setBaseUrl(serverUrl.trim());
+    }
+
+    return PersistedLoginSettings(
+      serverUrl: serverUrl,
+      dbName: results[1],
+      companyName: results[2],
+    );
+  }
+
+  /// Updates Odoo server URL and database name in SQLite and on the JSON-RPC client.
+  Future<void> saveServerAndDbSettings({
+    required String serverUrl,
+    required String dbName,
+  }) async {
+    final cleanServer = serverUrl.trim();
+    final cleanDb = dbName.trim();
+    if (cleanServer.isNotEmpty) {
+      authService.client.setBaseUrl(cleanServer);
+      await _dbHelper.setSetting('login_server_url', cleanServer);
+    }
+    if (cleanDb.isNotEmpty) {
+      await _dbHelper.setSetting('login_db_name', cleanDb);
+    }
+  }
+
+  /// Persists last working server, DB, and web company name after login.
+  Future<void> saveLoginContext({
+    required String serverUrl,
+    required String dbName,
+    String? companyName,
+  }) async {
+    await Future.wait([
+      _dbHelper.setSetting('login_server_url', serverUrl.trim()),
+      _dbHelper.setSetting('login_db_name', dbName.trim()),
+      _dbHelper.setSetting('login_username', null),
+      _dbHelper.setSetting('login_password', null),
+      if (companyName != null && companyName.isNotEmpty)
+        _dbHelper.setSetting('cached_store_name', companyName),
+    ]);
+  }
 
   /// Authenticates user against Odoo 19 backend.
   Future<bool> login({
@@ -94,6 +168,7 @@ class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
 
       final uid = (info['uid'] as num?)?.toInt();
       final name = (info['name'] ?? info['username']) as String?;
+      final companyName = _extractCompanyName(info);
       final sessionCookie = authService.client.sessionId;
 
       state = state.copyWith(
@@ -101,6 +176,7 @@ class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
         sessionId: sessionCookie,
         userId: uid,
         userName: name,
+        companyName: companyName,
         isLoading: false,
       );
       return true;
@@ -152,6 +228,7 @@ class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
           isAuthenticated: true,
           userId: uid,
           userName: (info['name'] ?? info['username']) as String?,
+          companyName: _extractCompanyName(info),
         );
         return true;
       }
@@ -160,6 +237,25 @@ class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
       state = state.copyWith(isAuthenticated: false);
       return false;
     }
+  }
+
+  static String? _extractCompanyName(Map<String, dynamic> info) {
+    final userCompanies = info['user_companies'];
+    if (userCompanies is! Map) return null;
+    final currentId = userCompanies['current_company']?.toString();
+    final allowed = userCompanies['allowed_companies'];
+    if (allowed is Map) {
+      final entry = currentId != null ? allowed[currentId] : null;
+      if (entry is Map && entry['name'] is String && (entry['name'] as String).isNotEmpty) {
+        return entry['name'] as String;
+      }
+      for (final value in allowed.values) {
+        if (value is Map && value['name'] is String && (value['name'] as String).isNotEmpty) {
+          return value['name'] as String;
+        }
+      }
+    }
+    return null;
   }
 }
 

@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.9] - 2026-12-17
+
+### Changed & Fixed
+- **Simplified Login Screen & Web Book Store Sync**:
+  - Simplified `SessionLoginScreen` to show only **Username**, **Password**, and **Book Store** (`বুক স্টোর`).
+  - Removed hardcoded previous fallback store/register names (`বইমেলা স্টল ১`, `Book Fair Stall 1`, `নীলক্ষেত শাখা`, `Nilkhet Branch`, `অমর একুশে বইমেলা`); Book Stores (`pos.config`) and company name are now dynamically fetched from Odoo Web and cached locally in SQLite.
+  - Hidden **Server URL** and **Database Name** fields from the login screen — revealed only inside a modal settings dialog after tapping the header/logo **5 times**.
+  - Removed Opening Float input and the non-functional Remember Login checkbox from the login screen.
+
+---
+
 ## [1.0.8] - 2026-12-15
 
 ### Fixed & Added
