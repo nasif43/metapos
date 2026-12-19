@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.1] - 2026-12-19
+
+### Fixed & Changed
+- **5-Tap Server & DB Modal Stays Open Until Explicitly Closed**:
+  - Set `barrierDismissible: false` and `PopScope(canPop: false)` on the 5-tap Server & DB Connection modal (plus a guard against duplicate taps) so an extra 6th tap or outside tap no longer dismisses it.
+  - Added an explicit **close (`×`)** button in the modal header to dismiss it intentionally.
+- **Updated Default Server, Database & Login Placeholders**:
+  - Changed the default server URI to `https://zskm.metaposbd.com` and default database to `zskm`.
+  - Updated login input placeholders (`hintText`) to `admin@admin.com` (username) and `admin` (password) while keeping the fields empty (no pre-filled values).
+
+---
+
 ## [1.1.0] - 2026-12-17
 
 ### Changed & Added

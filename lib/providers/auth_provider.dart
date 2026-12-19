@@ -77,9 +77,9 @@ class AuthSessionState {
   }
 }
 
-/// Provider for shared Odoo JSON-RPC client. Starts unconfigured until set or restored.
+/// Provider for shared Odoo JSON-RPC client initialized with the default server URI.
 final jsonRpcClientProvider = Provider<OdooJsonRpcClient>((ref) {
-  return OdooJsonRpcClient(baseUrl: '');
+  return OdooJsonRpcClient(baseUrl: 'https://zskm.metaposbd.com');
 });
 
 /// Provider for Odoo authentication remote service.

@@ -96,10 +96,9 @@ void main() {
 
       expect(usernameField.controller?.text, isEmpty);
       expect(passwordField.controller?.text, isEmpty);
-      expect(usernameField.decoration?.hintText, isNotNull);
-      expect(passwordField.decoration?.hintText, isNotNull);
+      expect(usernameField.decoration?.hintText, 'admin@admin.com');
+      expect(passwordField.decoration?.hintText, 'admin');
 
-      expect(find.text('admin'), findsNothing);
       expect(find.text('বুক স্টোর'), findsOneWidget);
       expect(find.text('লগইন করুন'), findsOneWidget);
 
@@ -197,15 +196,32 @@ void main() {
       }
       expect(find.byKey(const ValueKey('server_url_field')), findsNothing);
 
-      // 5th tap reveals Server & DB Connection dialog with empty URI + prod placeholder
+      // 5th tap reveals Server & DB Connection dialog with default zskm URI
       await tester.tap(target);
       await tester.pumpAndSettle();
 
       final serverFieldFinder = find.byKey(const ValueKey('server_url_field'));
       expect(serverFieldFinder, findsOneWidget);
       final serverField = tester.widget<TextField>(serverFieldFinder);
-      expect(serverField.controller?.text, isEmpty);
-      expect(serverField.decoration?.hintText, 'https://store.example.com');
+      expect(serverField.controller?.text, 'https://zskm.metaposbd.com');
+      expect(serverField.decoration?.hintText, 'https://zskm.metaposbd.com');
+
+      // 6th tap outside the modal (barrier) must NOT dismiss the dialog
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(serverFieldFinder, findsOneWidget);
+
+      // Explicitly clicking the cross button closes the modal
+      await tester.tap(find.byKey(const ValueKey('close_server_dialog_btn')));
+      await tester.pumpAndSettle();
+      expect(serverFieldFinder, findsNothing);
+
+      // Re-open with 5 taps, enter URI, load databases, select and save
+      for (var i = 0; i < 5; i++) {
+        await tester.tap(target);
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
 
       // Enter production URI and load available databases
       await tester.enterText(serverFieldFinder, 'books.metaposbd.com');
