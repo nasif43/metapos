@@ -7,15 +7,21 @@ import '../data/remote/odoo_auth_service.dart';
 
 export '../data/remote/odoo_auth_service.dart' show DatabaseDiscoveryResult;
 
-/// Persisted connection & web store context loaded from local storage.
+/// Persisted connection, login, & web store context loaded from local storage.
 class PersistedLoginSettings {
   final String? serverUrl;
   final String? dbName;
+  final String? username;
+  final String? password;
+  final bool saveLoginInfo;
   final String? companyName;
 
   const PersistedLoginSettings({
     this.serverUrl,
     this.dbName,
+    this.username,
+    this.password,
+    this.saveLoginInfo = true,
     this.companyName,
   });
 }
@@ -99,11 +105,14 @@ class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
   })  : _dbHelper = dbHelper ?? DatabaseHelper(),
         super(const AuthSessionState());
 
-  /// Loads saved server URL, database name, and web store name from SQLite.
+  /// Loads saved server URL, database name, optional saved credentials, and web store name from SQLite.
   Future<PersistedLoginSettings> loadPersistedLoginSettings() async {
     final results = await Future.wait([
       _dbHelper.getSetting('login_server_url'),
       _dbHelper.getSetting('login_db_name'),
+      _dbHelper.getSetting('login_username'),
+      _dbHelper.getSetting('login_password'),
+      _dbHelper.getSetting('login_save_info'),
       _dbHelper.getSetting('cached_store_name'),
     ]);
 
@@ -112,11 +121,26 @@ class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
       authService.client.setBaseUrl(serverUrl.trim());
     }
 
+    final saveLoginRaw = results[4];
+    final saveLoginInfo = saveLoginRaw == null ? true : saveLoginRaw == 'true';
+
     return PersistedLoginSettings(
       serverUrl: serverUrl,
       dbName: results[1],
-      companyName: results[2],
+      username: saveLoginInfo ? results[2] : null,
+      password: saveLoginInfo ? results[3] : null,
+      saveLoginInfo: saveLoginInfo,
+      companyName: results[5],
     );
+  }
+
+  /// Clears saved login credentials immediately (when user turns off Save Login Info).
+  Future<void> clearSavedCredentials() async {
+    await Future.wait([
+      _dbHelper.setSetting('login_username', null),
+      _dbHelper.setSetting('login_password', null),
+      _dbHelper.setSetting('login_save_info', 'false'),
+    ]);
   }
 
   /// Updates Odoo server URL and database name in SQLite and on the JSON-RPC client.
@@ -135,17 +159,31 @@ class AuthSessionNotifier extends StateNotifier<AuthSessionState> {
     }
   }
 
-  /// Persists last working server, DB, and web company name after login.
+  /// Persists last working server, DB, web company name, and credentials (only when [saveLoginInfo] is true).
   Future<void> saveLoginContext({
     required String serverUrl,
     required String dbName,
+    String? username,
+    String? password,
+    bool saveLoginInfo = false,
     String? companyName,
   }) async {
     await Future.wait([
       _dbHelper.setSetting('login_server_url', serverUrl.trim()),
       _dbHelper.setSetting('login_db_name', dbName.trim()),
-      _dbHelper.setSetting('login_username', null),
-      _dbHelper.setSetting('login_password', null),
+      _dbHelper.setSetting('login_save_info', saveLoginInfo ? 'true' : 'false'),
+      _dbHelper.setSetting(
+        'login_username',
+        saveLoginInfo && username != null && username.trim().isNotEmpty
+            ? username.trim()
+            : null,
+      ),
+      _dbHelper.setSetting(
+        'login_password',
+        saveLoginInfo && password != null && password.isNotEmpty
+            ? password
+            : null,
+      ),
       if (companyName != null && companyName.isNotEmpty)
         _dbHelper.setSetting('cached_store_name', companyName),
     ]);

@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.2] - 2026-12-19
+
+### Changed & Fixed
+- **Direct Server & DB Fields on Login (5-Tap Quirk Removed)**:
+  - Removed the hidden 5-tap Server & DB popup modal.
+  - Restored **Server URL** (`https://zskm.metaposbd.com`), **Load Available Databases** (with inline selectable DB list and manual fallback), and **Database Name** (`zskm`) directly in the login **Connection** card alongside **Username** (`admin@admin.com` placeholder) and **Password** (`admin` placeholder).
+- **Functional Save Login Info**:
+  - Added a working **Save login info (`লগইন তথ্য সংরক্ষণ করুন`)** checkbox backed by SQLite.
+  - Credentials are saved **only after a successful login** and pre-filled automatically on the next launch so users can tap **Sign In** and enter directly.
+  - Unchecking **Save login info** immediately clears stored credentials; failed logins never persist credentials.
+
+---
+
 ## [1.1.1] - 2026-12-19
 
 ### Fixed & Changed

@@ -13,12 +13,21 @@ import 'package:metapos/presentation/screens/login/session_login_screen.dart';
 import 'package:metapos/providers/auth_provider.dart';
 import 'package:metapos/providers/session_provider.dart';
 
+class _NoopSessionNotifier extends PosSessionNotifier {
+  _NoopSessionNotifier({required super.sessionService});
+
+  @override
+  Future<void> loadConfigs() async {}
+}
+
 class _FakeAuthService extends OdooAuthService {
   final List<String> databasesToReturn;
+  final bool loginShouldSucceed;
 
   _FakeAuthService({
-    required this.databasesToReturn,
-  }) : super(client: OdooJsonRpcClient(baseUrl: ''));
+    this.databasesToReturn = const ['zskm'],
+    this.loginShouldSucceed = true,
+  }) : super(client: OdooJsonRpcClient(baseUrl: 'https://zskm.metaposbd.com'));
 
   @override
   Future<DatabaseDiscoveryResult> fetchDatabases(
@@ -32,23 +41,59 @@ class _FakeAuthService extends OdooAuthService {
       databases: databasesToReturn,
     );
   }
+
+  @override
+  Future<Map<String, dynamic>> authenticate({
+    required String baseUrl,
+    required String db,
+    required String login,
+    required String password,
+  }) async {
+    client.setBaseUrl(baseUrl);
+    if (!loginShouldSucceed) {
+      throw const OdooAccessDeniedException(message: 'Access Denied');
+    }
+    client.setSessionId('fake_sid_123');
+    return {
+      'uid': 2,
+      'name': 'Admin User',
+      'user_companies': {
+        'current_company': 1,
+        'allowed_companies': {
+          '1': {'id': 1, 'name': 'ZSKM Books'},
+        },
+      },
+    };
+  }
 }
 
-class _RecordingAuthNotifier extends AuthSessionNotifier {
+class _InMemoryAuthNotifier extends AuthSessionNotifier {
   final Map<String, String?> savedSettings;
 
-  _RecordingAuthNotifier({
+  _InMemoryAuthNotifier({
     required super.authService,
     required this.savedSettings,
   });
 
   @override
   Future<PersistedLoginSettings> loadPersistedLoginSettings() async {
+    final saveRaw = savedSettings['login_save_info'];
+    final saveLoginInfo = saveRaw == null ? true : saveRaw == 'true';
     return PersistedLoginSettings(
       serverUrl: savedSettings['login_server_url'],
       dbName: savedSettings['login_db_name'],
+      username: saveLoginInfo ? savedSettings['login_username'] : null,
+      password: saveLoginInfo ? savedSettings['login_password'] : null,
+      saveLoginInfo: saveLoginInfo,
       companyName: savedSettings['cached_store_name'],
     );
+  }
+
+  @override
+  Future<void> clearSavedCredentials() async {
+    savedSettings.remove('login_username');
+    savedSettings.remove('login_password');
+    savedSettings['login_save_info'] = 'false';
   }
 
   @override
@@ -66,12 +111,39 @@ class _RecordingAuthNotifier extends AuthSessionNotifier {
       savedSettings['login_db_name'] = cleanDb;
     }
   }
+
+  @override
+  Future<void> saveLoginContext({
+    required String serverUrl,
+    required String dbName,
+    String? username,
+    String? password,
+    bool saveLoginInfo = false,
+    String? companyName,
+  }) async {
+    savedSettings['login_server_url'] = serverUrl.trim();
+    savedSettings['login_db_name'] = dbName.trim();
+    savedSettings['login_save_info'] = saveLoginInfo ? 'true' : 'false';
+    if (saveLoginInfo && username != null && username.trim().isNotEmpty) {
+      savedSettings['login_username'] = username.trim();
+    } else {
+      savedSettings.remove('login_username');
+    }
+    if (saveLoginInfo && password != null && password.isNotEmpty) {
+      savedSettings['login_password'] = password;
+    } else {
+      savedSettings.remove('login_password');
+    }
+    if (companyName != null && companyName.isNotEmpty) {
+      savedSettings['cached_store_name'] = companyName;
+    }
+  }
 }
 
 void main() {
-  group('Production Login Screen, Database Discovery & 5-Tap Server Dialog', () {
+  group('Login Screen — Direct Server/DB Fields, Discovery & Save Login Info', () {
     testWidgets(
-        'starts with empty production placeholders (no saved demo values or hardcoded stores)',
+        'shows Server URL & DB directly with zskm defaults and admin@admin.com / admin placeholders',
         (tester) async {
       await tester.pumpWidget(
         const ProviderScope(
@@ -80,7 +152,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Username & password start empty with placeholders, NOT demo 'admin' text
+      // Server URL & DB fields are directly visible (NO 5-tap quirk)
+      final serverField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const ValueKey('server_url_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final dbField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const ValueKey('db_name_field')),
+          matching: find.byType(TextField),
+        ),
+      );
       final usernameField = tester.widget<TextField>(
         find.descendant(
           of: find.byKey(const ValueKey('login_username_field')),
@@ -94,27 +178,24 @@ void main() {
         ),
       );
 
+      expect(serverField.controller?.text, 'https://zskm.metaposbd.com');
+      expect(dbField.controller?.text, 'zskm');
       expect(usernameField.controller?.text, isEmpty);
       expect(passwordField.controller?.text, isEmpty);
       expect(usernameField.decoration?.hintText, 'admin@admin.com');
       expect(passwordField.decoration?.hintText, 'admin');
 
+      expect(find.byKey(const ValueKey('fetch_databases_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('save_login_info_checkbox')), findsOneWidget);
+      expect(find.byKey(const ValueKey('server_connection_tap_target')), findsNothing);
       expect(find.text('বুক স্টোর'), findsOneWidget);
       expect(find.text('লগইন করুন'), findsOneWidget);
 
-      // Server URI, DB, Float, Remember login are hidden
-      expect(find.byKey(const ValueKey('server_url_field')), findsNothing);
-      expect(find.byKey(const ValueKey('db_name_field')), findsNothing);
-      expect(find.text('প্রারম্ভিক নগদ'), findsNothing);
-      expect(find.text('লগইন তথ্য সংরক্ষণ করুন'), findsNothing);
-
-      // Hardcoded previous/demo strings must NOT appear
+      // Hardcoded previous store names must NOT appear
       expect(find.text('বইমেলা স্টল ১'), findsNothing);
       expect(find.text('Book Fair Stall 1'), findsNothing);
       expect(find.text('নীলক্ষেত শাখা'), findsNothing);
       expect(find.text('Nilkhet Branch'), findsNothing);
-      expect(find.text('অমর একুশে বইমেলা'), findsNothing);
-      expect(find.text('demostore'), findsNothing);
     });
 
     testWidgets('displays dynamic web book store names from sessionProvider',
@@ -157,8 +238,7 @@ void main() {
       expect(find.text('নীলক্ষেত'), findsOneWidget);
     });
 
-    testWidgets(
-        'tapping 5 times lets user enter URI, fetches available databases, and selects one',
+    testWidgets('loads and selects available databases directly inline',
         (tester) async {
       final fakeAuth = _FakeAuthService(
         databasesToReturn: ['prod_books_main', 'prod_books_branch'],
@@ -169,7 +249,7 @@ void main() {
         overrides: [
           authServiceProvider.overrideWithValue(fakeAuth),
           authSessionProvider.overrideWith(
-            (ref) => _RecordingAuthNotifier(
+            (ref) => _InMemoryAuthNotifier(
               authService: fakeAuth,
               savedSettings: savedSettings,
             ),
@@ -186,67 +266,157 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final target = find.byKey(const ValueKey('server_connection_tap_target'));
-      expect(target, findsOneWidget);
-
-      // 4 taps keep Server & DB dialog closed
-      for (var i = 0; i < 4; i++) {
-        await tester.tap(target);
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      expect(find.byKey(const ValueKey('server_url_field')), findsNothing);
-
-      // 5th tap reveals Server & DB Connection dialog with default zskm URI
-      await tester.tap(target);
-      await tester.pumpAndSettle();
-
-      final serverFieldFinder = find.byKey(const ValueKey('server_url_field'));
-      expect(serverFieldFinder, findsOneWidget);
-      final serverField = tester.widget<TextField>(serverFieldFinder);
-      expect(serverField.controller?.text, 'https://zskm.metaposbd.com');
-      expect(serverField.decoration?.hintText, 'https://zskm.metaposbd.com');
-
-      // 6th tap outside the modal (barrier) must NOT dismiss the dialog
-      await tester.tapAt(const Offset(10, 10));
-      await tester.pumpAndSettle();
-      expect(serverFieldFinder, findsOneWidget);
-
-      // Explicitly clicking the cross button closes the modal
-      await tester.tap(find.byKey(const ValueKey('close_server_dialog_btn')));
-      await tester.pumpAndSettle();
-      expect(serverFieldFinder, findsNothing);
-
-      // Re-open with 5 taps, enter URI, load databases, select and save
-      for (var i = 0; i < 5; i++) {
-        await tester.tap(target);
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      await tester.pumpAndSettle();
-
-      // Enter production URI and load available databases
-      await tester.enterText(serverFieldFinder, 'books.metaposbd.com');
+      await tester.enterText(
+        find.byKey(const ValueKey('server_url_field')),
+        'books.metaposbd.com',
+      );
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('fetch_databases_btn')));
       await tester.pumpAndSettle();
 
-      // Both databases are displayed and selectable
       expect(find.byKey(const ValueKey('db_option_prod_books_main')), findsOneWidget);
       expect(find.byKey(const ValueKey('db_option_prod_books_branch')), findsOneWidget);
 
-      // Select the second database and save
       await tester.tap(find.byKey(const ValueKey('db_option_prod_books_branch')));
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('save_server_config_btn')));
-      await tester.pumpAndSettle();
 
       expect(fakeAuth.client.baseUrl, 'https://books.metaposbd.com');
-      expect(savedSettings['login_server_url'], 'https://books.metaposbd.com');
-      expect(savedSettings['login_db_name'], 'prod_books_branch');
+    });
+
+    testWidgets(
+        'Save login info saves credentials after successful login and restores them next launch',
+        (tester) async {
+      final fakeAuth = _FakeAuthService(loginShouldSucceed: true);
+      final savedSettings = <String, String?>{};
+
+      final container = ProviderContainer(
+        overrides: [
+          authServiceProvider.overrideWithValue(fakeAuth),
+          authSessionProvider.overrideWith(
+            (ref) => _InMemoryAuthNotifier(
+              authService: fakeAuth,
+              savedSettings: savedSettings,
+            ),
+          ),
+          sessionProvider.overrideWith(
+            (ref) => _NoopSessionNotifier(
+              sessionService: ref.watch(sessionServiceProvider),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SessionLoginScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('login_username_field')),
+        'cashier@zskm.com',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('login_password_field')),
+        'secret123',
+      );
+      await tester.pump();
+
+      // Trigger "Load from Web" which authenticates and saves credentials on success
+      await tester.ensureVisible(find.byKey(const ValueKey('load_book_stores_btn')));
+      await tester.tap(find.byKey(const ValueKey('load_book_stores_btn')));
+      await tester.pumpAndSettle();
+
+      expect(savedSettings['login_username'], 'cashier@zskm.com');
+      expect(savedSettings['login_password'], 'secret123');
+      expect(savedSettings['login_save_info'], 'true');
+
+      // Re-mount fresh SessionLoginScreen -> credentials are pre-filled automatically
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SessionLoginScreen(key: ValueKey('relaunch'))),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final restoredUser = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const ValueKey('login_username_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final restoredPass = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const ValueKey('login_password_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(restoredUser.controller?.text, 'cashier@zskm.com');
+      expect(restoredPass.controller?.text, 'secret123');
+
+      // Unchecking Save login info clears persisted credentials immediately
+      final checkbox = find.byKey(const ValueKey('save_login_info_checkbox'));
+      await tester.ensureVisible(checkbox);
+      await tester.tap(checkbox);
+      await tester.pumpAndSettle();
+
+      expect(savedSettings['login_username'], isNull);
+      expect(savedSettings['login_password'], isNull);
+      expect(savedSettings['login_save_info'], 'false');
+    });
+
+    testWidgets('does NOT save credentials when login fails', (tester) async {
+      final fakeAuth = _FakeAuthService(loginShouldSucceed: false);
+      final savedSettings = <String, String?>{};
+
+      final container = ProviderContainer(
+        overrides: [
+          authServiceProvider.overrideWithValue(fakeAuth),
+          authSessionProvider.overrideWith(
+            (ref) => _InMemoryAuthNotifier(
+              authService: fakeAuth,
+              savedSettings: savedSettings,
+            ),
+          ),
+          sessionProvider.overrideWith(
+            (ref) => _NoopSessionNotifier(
+              sessionService: ref.watch(sessionServiceProvider),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SessionLoginScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('login_username_field')),
+        'wrong@user.com',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('login_password_field')),
+        'badpass',
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('load_book_stores_btn')));
+      await tester.tap(find.byKey(const ValueKey('load_book_stores_btn')));
+      await tester.pumpAndSettle();
+
+      expect(savedSettings['login_username'], isNull);
+      expect(savedSettings['login_password'], isNull);
     });
 
     test('OdooAuthService.fetchDatabases handles /web/database/list and list_db=False fallback',
         () async {
-      // 1. Multi-DB server returning list via /web/database/list
       final multiClient = OdooJsonRpcClient(
         baseUrl: '',
         httpClient: MockClient((req) async {
@@ -269,7 +439,6 @@ void main() {
       expect(multiResult.databases, ['store_alpha', 'store_beta']);
       expect(multiResult.listingRestricted, isFalse);
 
-      // 2. SaaS server with list_db=False -> subdomain probe succeeds on AccessDenied
       final saasClient = OdooJsonRpcClient(
         baseUrl: '',
         httpClient: MockClient((req) async {
