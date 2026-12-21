@@ -77,7 +77,7 @@ class OdooJsonRpcClient {
     sessionId = id;
   }
 
-  /// Sets the base URL (e.g. "https://zskm.metaposbd.com").
+  /// Sets the base URL (e.g. "https://your-server.com").
   void setBaseUrl(String url) {
     final trimmed = url.trim();
     if (trimmed.isEmpty) {

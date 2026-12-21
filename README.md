@@ -8,7 +8,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.13+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.1+-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![State](https://img.shields.io/badge/State-Riverpod%202.6-black)](https://riverpod.dev)
-[![Release](https://img.shields.io/badge/Release-v1.0.7-emerald)](https://github.com/nasif43/metapos/releases)
+[![Release](https://img.shields.io/badge/Release-v1.1.3-emerald)](https://github.com/nasif43/metapos/releases)
 [![License](https://img.shields.io/badge/License-Proprietary-red)](#)
 
 </div>
@@ -21,9 +21,17 @@
 
 The application features full bilingual localization (**Bengali & English**), compliant with Bangladeshi retail standards (whole-BDT integer currency formatting, 10% MRP-inclusive tax handling, and bKash/MFS settlement).
 
+Login is **device-scoped with zero hardcoded defaults**: on first launch the Server URL, Database, Username and Password fields are empty. Enter them once and MetaPOS saves the connection on-device (SQLite); next launch pre-fills them so you can sign in straight away. Credentials are only stored when **Save login info** is enabled and a login succeeds.
+
 ---
 
 ## ✨ Key Features
+
+### 🔐 Device-Saved Connection & Login (No Hardcoded Defaults)
+- No baked-in server URL, database name, or demo credentials in the app or JSON-RPC client.
+- Server URL and Database Name are persisted on-device as soon as you load databases or sign in.
+- Username/Password restore on next launch only when **Save login info** is checked; unchecking clears them immediately.
+- Book Stores (`pos.config`) are always fetched live from Odoo Web — no fallback store names.
 
 ### 🛒 Multi-Cart Walk-in Concurrency
 - Maintain multiple active customer carts simultaneously without losing state.

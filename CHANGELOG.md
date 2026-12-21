@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.3] - 2026-12-21
+
+### Changed & Fixed
+- **No Hardcoded Login Defaults**:
+  - Removed the baked-in `https://zskm.metaposbd.com` server and `zskm` database defaults from the login screen, the shared JSON-RPC client, and placeholder hints.
+  - Login fields now start empty with generic hints; no demo username/password (`admin@admin.com` / `admin`) remain.
+- **Device-Wise Connection Persistence**:
+  - Server URL and Database Name are now saved to local SQLite as soon as databases are loaded, a field is submitted, or sign-in / "Load from Web" is attempted.
+  - Previously saved server/DB/credentials are restored on the next launch; credentials still save only after a successful login with "Save login info" enabled.
+
+---
+
 ## [1.1.2] - 2026-12-19
 
 ### Changed & Fixed

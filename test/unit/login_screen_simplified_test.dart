@@ -18,6 +18,12 @@ class _NoopSessionNotifier extends PosSessionNotifier {
 
   @override
   Future<void> loadConfigs() async {}
+
+  @override
+  Future<int?> hydrateCachedConfigs() async => null;
+
+  @override
+  Future<void> clearCachedConfigs() async {}
 }
 
 class _FakeAuthService extends OdooAuthService {
@@ -25,9 +31,9 @@ class _FakeAuthService extends OdooAuthService {
   final bool loginShouldSucceed;
 
   _FakeAuthService({
-    this.databasesToReturn = const ['zskm'],
+    this.databasesToReturn = const ['demo_db'],
     this.loginShouldSucceed = true,
-  }) : super(client: OdooJsonRpcClient(baseUrl: 'https://zskm.metaposbd.com'));
+  }) : super(client: OdooJsonRpcClient(baseUrl: ''));
 
   @override
   Future<DatabaseDiscoveryResult> fetchDatabases(
@@ -143,7 +149,7 @@ class _InMemoryAuthNotifier extends AuthSessionNotifier {
 void main() {
   group('Login Screen — Direct Server/DB Fields, Discovery & Save Login Info', () {
     testWidgets(
-        'shows Server URL & DB directly with zskm defaults and admin@admin.com / admin placeholders',
+        'shows Server URL, DB, username, password empty (no hardcoded defaults) with generic hints',
         (tester) async {
       await tester.pumpWidget(
         const ProviderScope(
@@ -178,12 +184,15 @@ void main() {
         ),
       );
 
-      expect(serverField.controller?.text, 'https://zskm.metaposbd.com');
-      expect(dbField.controller?.text, 'zskm');
+      // No hardcoded defaults - fields start empty (device-saved values restore on next launch)
+      expect(serverField.controller?.text, isEmpty);
+      expect(dbField.controller?.text, isEmpty);
       expect(usernameField.controller?.text, isEmpty);
       expect(passwordField.controller?.text, isEmpty);
-      expect(usernameField.decoration?.hintText, 'admin@admin.com');
-      expect(passwordField.decoration?.hintText, 'admin');
+      expect(serverField.decoration?.hintText, 'https://your-server.com');
+      expect(dbField.decoration?.hintText, 'ডেটাবেসের নাম লিখুন');
+      expect(usernameField.decoration?.hintText, 'আপনার ব্যবহারকারীর নাম');
+      expect(passwordField.decoration?.hintText, 'আপনার পাসওয়ার্ড');
 
       expect(find.byKey(const ValueKey('fetch_databases_btn')), findsOneWidget);
       expect(find.byKey(const ValueKey('save_login_info_checkbox')), findsOneWidget);
@@ -196,6 +205,8 @@ void main() {
       expect(find.text('Book Fair Stall 1'), findsNothing);
       expect(find.text('নীলক্ষেত শাখা'), findsNothing);
       expect(find.text('Nilkhet Branch'), findsNothing);
+      // No hardcoded zskm/admin defaults
+      expect(find.text('https://zskm.metaposbd.com'), findsNothing);
     });
 
     testWidgets('displays dynamic web book store names from sessionProvider',
@@ -316,6 +327,14 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(
+        find.byKey(const ValueKey('server_url_field')),
+        'books.example.com',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('db_name_field')),
+        'main_store_db',
+      );
+      await tester.enterText(
         find.byKey(const ValueKey('login_username_field')),
         'cashier@zskm.com',
       );
@@ -325,11 +344,13 @@ void main() {
       );
       await tester.pump();
 
-      // Trigger "Load from Web" which authenticates and saves credentials on success
+      // Trigger "Load from Web" which authenticates and saves connection + credentials on success
       await tester.ensureVisible(find.byKey(const ValueKey('load_book_stores_btn')));
       await tester.tap(find.byKey(const ValueKey('load_book_stores_btn')));
       await tester.pumpAndSettle();
 
+      expect(savedSettings['login_server_url'], 'https://books.example.com');
+      expect(savedSettings['login_db_name'], 'main_store_db');
       expect(savedSettings['login_username'], 'cashier@zskm.com');
       expect(savedSettings['login_password'], 'secret123');
       expect(savedSettings['login_save_info'], 'true');
@@ -355,6 +376,20 @@ void main() {
           matching: find.byType(TextField),
         ),
       );
+      final restoredServer = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const ValueKey('server_url_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final restoredDb = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const ValueKey('db_name_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(restoredServer.controller?.text, 'https://books.example.com');
+      expect(restoredDb.controller?.text, 'main_store_db');
       expect(restoredUser.controller?.text, 'cashier@zskm.com');
       expect(restoredPass.controller?.text, 'secret123');
 

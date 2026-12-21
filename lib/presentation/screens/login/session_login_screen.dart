@@ -19,7 +19,7 @@ import '../../widgets/language_toggle_button.dart';
 ///
 /// Production login featuring:
 /// - Directly visible Server URI & Database connection fields with live DB discovery
-/// - Username + Password with `admin@admin.com` / `admin` placeholders
+/// - Username + Password (no hardcoded defaults; saved device-wise after first successful login)
 /// - Functional "Save Login Info" checkbox that saves credentials after a successful
 ///   login and pre-fills them next time so the user can tap Sign In and go straight in
 /// - Dynamic Web Book Store (`pos.config`) selection (zero hardcoded fallback names)
@@ -31,13 +31,10 @@ class SessionLoginScreen extends ConsumerStatefulWidget {
 }
 
 class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
-  static const String _defaultServerUrl = 'https://zskm.metaposbd.com';
-  static const String _defaultDbName = 'zskm';
-
   final _formKey = GlobalKey<FormState>();
 
-  final _serverController = TextEditingController(text: _defaultServerUrl);
-  final _dbController = TextEditingController(text: _defaultDbName);
+  final _serverController = TextEditingController();
+  final _dbController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
 
@@ -56,8 +53,8 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
   bool _hasFetchedDbs = false;
   bool _showManualDbInput = true;
   String? _dbFetchError;
-  String _lastAppliedServer = _defaultServerUrl;
-  String _lastAppliedDb = _defaultDbName;
+  String _lastAppliedServer = '';
+  String _lastAppliedDb = '';
 
   @override
   void initState() {
@@ -221,6 +218,9 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
         _dbController.text = nextSelected;
       }
 
+      // Save the entered server + selected DB on the device immediately.
+      await _persistConnection();
+
       setState(() {
         _availableDbs = dbs;
         _selectedDb = nextSelected;
@@ -240,6 +240,21 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
     }
   }
 
+  /// Persists entered connection fields on the device so they are available on next launch.
+  Future<void> _persistConnection() async {
+    final server = AuthSessionNotifier.normalizeServerUrl(_serverController.text);
+    final db = _effectiveDb;
+    if (server.isEmpty && db.isEmpty) return;
+    try {
+      await ref.read(authSessionProvider.notifier).saveServerAndDbSettings(
+            serverUrl: server,
+            dbName: db,
+          );
+    } catch (_) {
+      // Fail safely in lightweight widget tests without FFI SQLite.
+    }
+  }
+
   Future<void> _onToggleSaveLoginInfo(bool? value) async {
     final nextVal = value ?? false;
     setState(() => _saveLoginInfo = nextVal);
@@ -248,12 +263,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
       await ref.read(authSessionProvider.notifier).clearSavedCredentials();
     } else {
       // Setting true only persists credentials once login succeeds.
-      await ref.read(authSessionProvider.notifier).saveServerAndDbSettings(
-            serverUrl: AuthSessionNotifier.normalizeServerUrl(
-              _serverController.text,
-            ),
-            dbName: _effectiveDb,
-          );
+      await _persistConnection();
     }
   }
 
@@ -302,6 +312,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
       final dbName = _effectiveDb;
       _serverController.text = serverUrl;
       _dbController.text = dbName;
+      await _persistConnection();
 
       final success = await ref.read(authSessionProvider.notifier).login(
             baseUrl: serverUrl,
@@ -482,6 +493,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
 
       _serverController.text = serverUrl;
       _dbController.text = dbName;
+      await _persistConnection();
 
       // Online authentication against backend
       final success = await ref.read(authSessionProvider.notifier).login(
@@ -665,7 +677,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                                 labelText: isBangla
                                     ? 'সার্ভার ঠিকানা'
                                     : 'Server URL',
-                                hintText: _defaultServerUrl,
+                                hintText: 'https://your-server.com',
                                 prefixIcon: const Icon(Icons.dns_rounded),
                               ),
                             ),
@@ -841,6 +853,7 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                                 key: const ValueKey('db_name_field'),
                                 controller: _dbController,
                                 textInputAction: TextInputAction.next,
+                                onFieldSubmitted: (_) => _persistConnection(),
                                 validator: (val) =>
                                     (val == null || val.trim().isEmpty)
                                         ? (isBangla
@@ -851,7 +864,9 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                                   labelText: isBangla
                                       ? 'ডেটাবেসের নাম'
                                       : 'Database Name',
-                                  hintText: _defaultDbName,
+                                  hintText: isBangla
+                                      ? 'ডেটাবেসের নাম লিখুন'
+                                      : 'Enter database name',
                                   prefixIcon:
                                       const Icon(Icons.storage_rounded),
                                 ),
@@ -872,7 +887,9 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                                 labelText: isBangla
                                     ? 'ব্যবহারকারীর নাম'
                                     : 'Username',
-                                hintText: 'admin@admin.com',
+                                hintText: isBangla
+                                    ? 'আপনার ব্যবহারকারীর নাম'
+                                    : 'Enter username',
                                 prefixIcon:
                                     const Icon(Icons.person_outline_rounded),
                               ),
@@ -891,7 +908,9 @@ class _SessionLoginScreenState extends ConsumerState<SessionLoginScreen> {
                                   : null,
                               decoration: InputDecoration(
                                 labelText: isBangla ? 'পাসওয়ার্ড' : 'Password',
-                                hintText: 'admin',
+                                hintText: isBangla
+                                    ? 'আপনার পাসওয়ার্ড'
+                                    : 'Enter password',
                                 prefixIcon:
                                     const Icon(Icons.lock_outline_rounded),
                                 suffixIcon: IconButton(
