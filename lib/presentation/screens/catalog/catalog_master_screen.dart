@@ -3,13 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/localization/locale_provider.dart';
+import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/product_model.dart';
+import '../../../providers/book_draft_provider.dart';
 import '../../../providers/cart_provider.dart';
 import '../../../providers/catalog_provider.dart';
+import '../../../providers/connectivity_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sync_queue_provider.dart';
 import '../../widgets/barcode_scanner_sheet.dart';
@@ -64,8 +67,9 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
           .read(catalogProvider.notifier)
           .loadCatalog(forceRefresh: true);
 
-      // Replay pending offline sales orders to Odoo if any
+      // Replay pending offline sales orders and offline book drafts to Odoo if any
       ref.read(syncQueueProvider.notifier).syncPendingOrders();
+      ref.read(bookDraftProvider.notifier).syncPendingBookDrafts();
 
       if (!mounted) return;
 
@@ -285,6 +289,13 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
           ),
         );
       },
+      onAddBookWithCode: (code) {
+        Navigator.pushNamed(
+          context,
+          AppRoutes.addBook,
+          arguments: {'isbn': code},
+        );
+      },
     );
   }
 
@@ -393,6 +404,13 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.add_box_rounded, color: Colors.white),
+            tooltip: isBangla ? 'নতুন বই যোগ করুন' : 'Add New Book',
+            onPressed: () {
+              Navigator.pushNamed(context, AppRoutes.addBook);
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.history_rounded, color: Colors.white),
             tooltip: isBangla ? 'অর্ডার ইতিহাস ও ফেরত' : 'Order History & Returns',
             onPressed: () {
@@ -473,6 +491,69 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
             },
           ),
 
+          // Pending Offline Book Drafts Banner
+          Consumer(
+            builder: (context, ref, _) {
+              final draftState = ref.watch(bookDraftProvider);
+              final isOnline = ref.watch(isOnlineProvider);
+              if (draftState.pendingCount == 0) return const SizedBox.shrink();
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.xs + 2,
+                ),
+                decoration: const BoxDecoration(
+                  color: AppColors.statusLowStockBg,
+                  border: Border(
+                    bottom: BorderSide(color: AppColors.statusLowStock, width: 1),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.cloud_upload_rounded,
+                      color: AppColors.statusLowStock,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isBangla
+                            ? '${draftState.pendingCount}টি নতুন বই অফলাইনে সংরক্ষিত'
+                            : '${draftState.pendingCount} new book(s) queued offline',
+                        style: AppTypography.captionBengali.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (isOnline)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.emeraldDark,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 28),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: draftState.isSyncingDrafts
+                            ? null
+                            : () => ref
+                                .read(bookDraftProvider.notifier)
+                                .syncPendingBookDrafts(),
+                        child: Text(
+                          draftState.isSyncingDrafts
+                              ? (isBangla ? 'সিঙ্ক হচ্ছে…' : 'Syncing…')
+                              : (isBangla ? 'সিঙ্ক' : 'Sync'),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+
           // Search & Scanner Bar
           Container(
             color: AppColors.surface,
@@ -513,7 +594,7 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
                               },
                             ),
                           IconButton(
-                            icon: const Icon(Icons.qr_code_scanner_rounded),
+                            icon: const Icon(Icons.camera_alt_rounded),
                             onPressed: _openBarcodeScanner,
                             tooltip: isBangla ? 'বারকোড বা ISBN স্ক্যান' : 'Scan Barcode / ISBN',
                           ),
@@ -646,6 +727,29 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
                                 ),
                               ),
                             ],
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.emerald,
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: Text(
+                                isBangla ? 'নতুন বই যোগ করুন' : 'Add New Book',
+                              ),
+                              onPressed: () {
+                                final q = (catalogState.searchQuery ?? '').trim();
+                                final isNumeric =
+                                    q.isNotEmpty && RegExp(r'^[0-9-]+$').hasMatch(q);
+                                Navigator.pushNamed(
+                                  context,
+                                  AppRoutes.addBook,
+                                  arguments: q.isEmpty
+                                      ? null
+                                      : (isNumeric ? {'isbn': q} : {'title': q}),
+                                );
+                              },
+                            ),
                           ],
                         ),
                       )

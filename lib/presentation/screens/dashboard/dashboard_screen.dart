@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/localization/locale_provider.dart';
+import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/dashboard_model.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../providers/book_draft_provider.dart';
 import '../../../providers/catalog_provider.dart';
 import '../../../providers/dashboard_provider.dart';
 import '../../../providers/session_provider.dart';
@@ -62,6 +64,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       await Future.wait([
         ref.read(dashboardProvider.notifier).fetchDashboard(forceRefresh: true),
         ref.read(catalogProvider.notifier).loadCatalog(forceRefresh: true),
+        ref.read(bookDraftProvider.notifier).syncPendingBookDrafts(),
       ]);
     } finally {
       _refreshController.stop();
@@ -860,20 +863,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   ],
                 ),
               ),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white38),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  minimumSize: const Size(0, 30),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: const Icon(Icons.assessment_outlined, size: 15),
-                label: Text(
-                  isBangla ? 'দৈনিক রিপোর্ট' : 'Sales Report',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                ),
-                onPressed: () => _openSalesReport(context, isBangla, dashboardState),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: AppColors.emerald),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 15),
+                    label: Text(
+                      isBangla ? 'নতুন বই' : 'Add Book',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
+                    onPressed: () {
+                      Navigator.pushNamed(context, AppRoutes.addBook);
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white38),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.assessment_outlined, size: 15),
+                    label: Text(
+                      isBangla ? 'দৈনিক রিপোর্ট' : 'Sales Report',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
+                    onPressed: () => _openSalesReport(context, isBangla, dashboardState),
+                  ),
+                ],
               ),
             ],
           ),

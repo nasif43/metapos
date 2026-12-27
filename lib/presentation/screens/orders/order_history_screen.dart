@@ -340,7 +340,7 @@ class _ScanButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
         ),
         child: const Icon(
-          Icons.barcode_reader,
+          Icons.camera_alt_rounded,
           color: AppColors.textSecondary,
           size: 22,
         ),

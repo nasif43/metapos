@@ -16,6 +16,7 @@ void main() {
       expect(AppRoutes.dashboard, equals('/dashboard'));
       expect(AppRoutes.login, equals('/login'));
       expect(AppRoutes.catalog, equals('/catalog'));
+      expect(AppRoutes.addBook, equals('/catalog/add-book'));
       expect(AppRoutes.cart, equals('/cart'));
       expect(AppRoutes.customer, equals('/customer'));
       expect(AppRoutes.checkout, equals('/checkout'));
@@ -26,12 +27,13 @@ void main() {
     });
 
     test('allRoutes list includes root and all defined routes', () {
-      expect(AppRoutes.allRoutes.length, equals(11));
+      expect(AppRoutes.allRoutes.length, equals(12));
       expect(AppRoutes.allRoutes, containsAll([
         '/',
         '/dashboard',
         '/login',
         '/catalog',
+        '/catalog/add-book',
         '/cart',
         '/customer',
         '/checkout',

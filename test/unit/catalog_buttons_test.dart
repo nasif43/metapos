@@ -689,7 +689,7 @@ void main() {
       expect(find.byTooltip('মাস্টার ডাটা সিঙ্ক'), findsOneWidget);
 
       // 3. Barcode / QR scanner button in search bar
-      expect(find.byIcon(Icons.qr_code_scanner_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.camera_alt_rounded), findsOneWidget);
       expect(find.byTooltip('বারকোড বা ISBN স্ক্যান'), findsOneWidget);
     });
 
@@ -736,7 +736,7 @@ void main() {
       expect(container.read(cartProvider).totalItemsCount, 0);
 
       // Open Barcode Scanner
-      await tester.tap(find.byIcon(Icons.qr_code_scanner_rounded));
+      await tester.tap(find.byIcon(Icons.camera_alt_rounded));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

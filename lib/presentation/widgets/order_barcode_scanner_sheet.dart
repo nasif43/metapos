@@ -123,7 +123,7 @@ class _OrderBarcodeScannerSheetState
                     borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                   ),
                   child: const Icon(
-                    Icons.qr_code_scanner_rounded,
+                    Icons.camera_alt_rounded,
                     color: AppColors.emerald,
                     size: 24,
                   ),
@@ -285,7 +285,7 @@ class _OrderBarcodeScannerSheetState
                   fontSize: 13,
                 ),
                 prefixIcon: const Icon(
-                  Icons.barcode_reader,
+                  Icons.camera_alt_rounded,
                   color: AppColors.emerald,
                 ),
                 suffixIcon: IconButton(

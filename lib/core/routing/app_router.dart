@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../data/models/order_model.dart';
 import '../../presentation/screens/cart/cart_order_screen.dart';
+import '../../presentation/screens/catalog/add_book_screen.dart';
 import '../../presentation/screens/catalog/catalog_master_screen.dart';
 import '../../presentation/screens/checkout/checkout_payment_screen.dart';
 import '../../presentation/screens/customer/customer_selector_screen.dart';
@@ -16,6 +17,7 @@ abstract final class AppRoutes {
   static const String dashboard = '/dashboard';
   static const String login = '/login';
   static const String catalog = '/catalog';
+  static const String addBook = '/catalog/add-book';
   static const String cart = '/cart';
   static const String customer = '/customer';
   static const String checkout = '/checkout';
@@ -29,6 +31,7 @@ abstract final class AppRoutes {
     dashboard,
     login,
     catalog,
+    addBook,
     cart,
     customer,
     checkout,
@@ -60,6 +63,24 @@ abstract final class AppRouter {
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => const CatalogMasterScreen(),
+        );
+
+      case AppRoutes.addBook:
+        String? initialIsbn;
+        String? initialTitle;
+        final args = settings.arguments;
+        if (args is String) {
+          initialIsbn = args;
+        } else if (args is Map) {
+          initialIsbn = args['isbn']?.toString();
+          initialTitle = args['title']?.toString();
+        }
+        return MaterialPageRoute<dynamic>(
+          settings: settings,
+          builder: (_) => AddBookScreen(
+            initialIsbn: initialIsbn,
+            initialTitle: initialTitle,
+          ),
         );
 
       case AppRoutes.cart:

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'book_draft_provider.dart';
 import 'sync_queue_provider.dart';
 
 /// Abstract service interface for network connectivity monitoring.
@@ -58,9 +59,10 @@ class ConnectivityNotifier extends StateNotifier<bool> {
         state = isOnline;
       }
 
-      // When transitioning from offline to online, auto-sync pending orders
+      // When transitioning from offline to online, auto-sync pending orders and book drafts
       if (wasOffline && isOnline) {
         ref.read(syncQueueProvider.notifier).syncPendingOrders();
+        ref.read(bookDraftProvider.notifier).syncPendingBookDrafts();
       }
     });
     _init();

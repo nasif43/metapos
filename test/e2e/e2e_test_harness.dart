@@ -577,7 +577,7 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
         actions: [
           IconButton(
             key: const Key('barcode_scanner_button'),
-            icon: const Icon(Icons.qr_code_scanner_rounded),
+            icon: const Icon(Icons.camera_alt_rounded),
             tooltip: 'বারকোড স্ক্যান',
             onPressed: () {
               // Simulate scanning barcode '4001'

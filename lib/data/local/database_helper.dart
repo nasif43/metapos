@@ -5,6 +5,7 @@ import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../models/book_metadata_model.dart';
 import '../models/category_model.dart';
 import '../models/partner_model.dart';
 import '../models/pos_config_model.dart';
@@ -349,5 +350,144 @@ extension DatabaseSettingsExt on DatabaseHelper {
     await setSetting('cached_pos_configs', null);
     await setSetting('login_selected_config_id', null);
     await setSetting('cached_store_name', null);
+  }
+}
+
+/// Extension helpers for offline book draft queue and cached book lookup metadata
+/// (`book.author`, `book.publisher`, `book.genre`).
+/// Defined as an extension so existing test fakes implementing `DatabaseHelper` stay compatible.
+extension DatabaseBookDraftsExt on DatabaseHelper {
+  Future<void> _ensureBookDraftsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS local_book_drafts (
+        uuid TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        isbn TEXT,
+        payload_json TEXT NOT NULL,
+        sync_status TEXT CHECK(sync_status IN ('pending', 'syncing', 'synced', 'failed')) DEFAULT 'pending',
+        retry_count INTEGER DEFAULT 0,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        synced_at TEXT,
+        synced_product_id INTEGER
+      )
+    ''');
+  }
+
+  /// Persists a new offline book draft in SQLite.
+  Future<void> enqueueBookDraft(PendingBookDraft draft) async {
+    final db = await database;
+    await _ensureBookDraftsTable(db);
+    await db.insert(
+      'local_book_drafts',
+      {
+        'uuid': draft.uuid,
+        'name': draft.request.name.trim(),
+        'isbn': draft.request.isbn?.trim(),
+        'payload_json': jsonEncode(draft.request.toJson()),
+        'sync_status': draft.syncStatus,
+        'retry_count': draft.retryCount,
+        'last_error': draft.lastError,
+        'created_at': draft.createdAt.toIso8601String(),
+        'synced_at': null,
+        'synced_product_id': draft.syncedProductId,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Returns all pending and failed book drafts in FIFO order (`created_at ASC`).
+  Future<List<PendingBookDraft>> getPendingBookDrafts() async {
+    try {
+      final db = await database;
+      await _ensureBookDraftsTable(db);
+      final rows = await db.query(
+        'local_book_drafts',
+        where: 'sync_status IN (?, ?)',
+        whereArgs: ['pending', 'failed'],
+        orderBy: 'created_at ASC',
+      );
+      return rows.map(PendingBookDraft.fromDbRow).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Marks a draft as actively syncing.
+  Future<void> markBookDraftSyncing(String uuid) async {
+    final db = await database;
+    await _ensureBookDraftsTable(db);
+    await db.update(
+      'local_book_drafts',
+      {'sync_status': 'syncing'},
+      where: 'uuid = ?',
+      whereArgs: [uuid],
+    );
+  }
+
+  /// Marks a draft as synced with the authoritative Odoo `product.product` ID.
+  Future<void> markBookDraftSynced(String uuid, int productId) async {
+    final db = await database;
+    await _ensureBookDraftsTable(db);
+    await db.update(
+      'local_book_drafts',
+      {
+        'sync_status': 'synced',
+        'synced_at': DateTime.now().toIso8601String(),
+        'synced_product_id': productId,
+        'last_error': null,
+      },
+      where: 'uuid = ?',
+      whereArgs: [uuid],
+    );
+  }
+
+  /// Marks a draft as failed and increments retry count.
+  Future<void> markBookDraftFailed(String uuid, String error) async {
+    final db = await database;
+    await _ensureBookDraftsTable(db);
+    await db.rawUpdate(
+      '''
+      UPDATE local_book_drafts
+      SET sync_status = 'failed',
+          last_error = ?,
+          retry_count = retry_count + 1
+      WHERE uuid = ?
+      ''',
+      [error, uuid],
+    );
+  }
+
+  /// Deletes a queued book draft (e.g. discarded by user).
+  Future<void> deleteBookDraft(String uuid) async {
+    final db = await database;
+    await _ensureBookDraftsTable(db);
+    await db.delete(
+      'local_book_drafts',
+      where: 'uuid = ?',
+      whereArgs: [uuid],
+    );
+  }
+
+  /// Caches book lookup items (`book.author`, `book.publisher`, `book.genre`) for offline picking.
+  Future<void> cacheBookLookups(String key, List<BookLookupItem> items) async {
+    final encoded = jsonEncode(items.map((e) => e.toJson()).toList());
+    await setSetting('cached_book_lookup_$key', encoded);
+  }
+
+  /// Reads cached book lookup items for offline picking.
+  Future<List<BookLookupItem>> getCachedBookLookups(String key) async {
+    try {
+      final raw = await getSetting('cached_book_lookup_$key');
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(BookLookupItem.fromJson)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
   }
 }

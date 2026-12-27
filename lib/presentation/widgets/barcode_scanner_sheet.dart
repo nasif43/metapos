@@ -15,6 +15,7 @@ class BarcodeScannerSheet extends ConsumerStatefulWidget {
   final ValueChanged<ProductModel> onProductScanned;
   final ValueChanged<ProductModel>? onOutOfStock;
   final ValueChanged<String>? onNotFound;
+  final ValueChanged<String>? onAddBookWithCode;
 
   const BarcodeScannerSheet({
     super.key,
@@ -22,6 +23,7 @@ class BarcodeScannerSheet extends ConsumerStatefulWidget {
     required this.onProductScanned,
     this.onOutOfStock,
     this.onNotFound,
+    this.onAddBookWithCode,
   });
 
   /// Displays the barcode scanner sheet as a modal bottom sheet.
@@ -31,6 +33,7 @@ class BarcodeScannerSheet extends ConsumerStatefulWidget {
     required ValueChanged<ProductModel> onProductScanned,
     ValueChanged<ProductModel>? onOutOfStock,
     ValueChanged<String>? onNotFound,
+    ValueChanged<String>? onAddBookWithCode,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -41,6 +44,7 @@ class BarcodeScannerSheet extends ConsumerStatefulWidget {
         onProductScanned: onProductScanned,
         onOutOfStock: onOutOfStock,
         onNotFound: onNotFound,
+        onAddBookWithCode: onAddBookWithCode,
       ),
     );
   }
@@ -59,6 +63,7 @@ class _BarcodeScannerSheetState extends ConsumerState<BarcodeScannerSheet> {
 
   final _inputController = TextEditingController();
   String? _errorMessage;
+  String? _lastNotFoundCode;
   bool _isProcessing = false;
 
   @override
@@ -118,6 +123,7 @@ class _BarcodeScannerSheetState extends ConsumerState<BarcodeScannerSheet> {
 
     if (matched == null) {
       setState(() {
+        _lastNotFoundCode = code;
         _errorMessage = isBangla
             ? 'কোনো বই পাওয়া যায়নি: "$code"'
             : 'No book found for "$code"';
@@ -213,7 +219,7 @@ class _BarcodeScannerSheetState extends ConsumerState<BarcodeScannerSheet> {
                     borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                   ),
                   child: const Icon(
-                    Icons.qr_code_scanner_rounded,
+                    Icons.camera_alt_rounded,
                     color: AppColors.emerald,
                     size: 24,
                   ),
@@ -389,7 +395,7 @@ class _BarcodeScannerSheetState extends ConsumerState<BarcodeScannerSheet> {
             ),
             const SizedBox(height: AppSpacing.md),
 
-            // Error Message (if any)
+            // Error Message (if any) + quick "Add Book with this ISBN" CTA
             if (_errorMessage != null) ...[
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -397,23 +403,50 @@ class _BarcodeScannerSheetState extends ConsumerState<BarcodeScannerSheet> {
                   color: AppColors.statusOutOfStockBg,
                   borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(
-                      Icons.error_outline_rounded,
-                      color: AppColors.statusOutOfStock,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _errorMessage!,
-                        style: AppTypography.caption.copyWith(
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
                           color: AppColors.statusOutOfStock,
-                          fontWeight: FontWeight.w600,
+                          size: 20,
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _errorMessage!,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.statusOutOfStock,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                    if (_lastNotFoundCode != null &&
+                        widget.onAddBookWithCode != null) ...[
+                      const SizedBox(height: 8),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.emerald,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(
+                          isBangla
+                              ? 'এই ISBN দিয়ে নতুন বই যোগ করুন'
+                              : 'Add New Book with this ISBN',
+                        ),
+                        onPressed: () {
+                          final codeToPass = _lastNotFoundCode!;
+                          Navigator.of(context).pop();
+                          widget.onAddBookWithCode!(codeToPass);
+                        },
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -443,7 +476,7 @@ class _BarcodeScannerSheetState extends ConsumerState<BarcodeScannerSheet> {
                   fontSize: 13,
                 ),
                 prefixIcon: const Icon(
-                  Icons.barcode_reader,
+                  Icons.camera_alt_rounded,
                   color: AppColors.emerald,
                 ),
                 suffixIcon: IconButton(

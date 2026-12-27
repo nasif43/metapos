@@ -235,6 +235,21 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
     }
   }
 
+  /// Inserts or replaces a newly created/synced product in memory and SQLite cache.
+  Future<void> upsertLocalProduct(ProductModel product) async {
+    final existingIdx = state.products.indexWhere((p) => p.id == product.id);
+    final updated = List<ProductModel>.from(state.products);
+    if (existingIdx >= 0) {
+      updated[existingIdx] = product;
+    } else {
+      updated.insert(0, product);
+    }
+    state = state.copyWith(products: updated);
+    try {
+      await catalogRepository.cacheProducts([product]);
+    } catch (_) {}
+  }
+
   /// Refreshes stock on hand for visible product templates using fast Odoo hook.
   Future<void> refreshStock(List<int> templateIds) async {
     if (templateIds.isEmpty) return;
