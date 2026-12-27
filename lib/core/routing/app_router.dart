@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../data/models/order_model.dart';
 import '../../presentation/screens/cart/cart_order_screen.dart';
 import '../../presentation/screens/catalog/add_book_screen.dart';
+import '../../presentation/screens/catalog/book_list_screen.dart';
+import '../../presentation/screens/catalog/catalog_entity_screen.dart';
 import '../../presentation/screens/catalog/catalog_master_screen.dart';
 import '../../presentation/screens/checkout/checkout_payment_screen.dart';
 import '../../presentation/screens/customer/customer_selector_screen.dart';
@@ -17,6 +19,11 @@ abstract final class AppRoutes {
   static const String dashboard = '/dashboard';
   static const String login = '/login';
   static const String catalog = '/catalog';
+  static const String bookList = '/catalog/books';
+  static const String stockBooks = '/catalog/stock-books';
+  static const String authors = '/catalog/authors';
+  static const String publishers = '/catalog/publishers';
+  static const String genres = '/catalog/genres';
   static const String addBook = '/catalog/add-book';
   static const String cart = '/cart';
   static const String customer = '/customer';
@@ -31,6 +38,11 @@ abstract final class AppRoutes {
     dashboard,
     login,
     catalog,
+    bookList,
+    stockBooks,
+    authors,
+    publishers,
+    genres,
     addBook,
     cart,
     customer,
@@ -63,6 +75,42 @@ abstract final class AppRouter {
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => const CatalogMasterScreen(),
+        );
+
+      case AppRoutes.bookList:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const BookListScreen(initialStockOnly: false),
+        );
+
+      case AppRoutes.stockBooks:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const BookListScreen(initialStockOnly: true),
+        );
+
+      case AppRoutes.authors:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const CatalogEntityScreen(
+            entityType: CatalogEntityType.author,
+          ),
+        );
+
+      case AppRoutes.publishers:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const CatalogEntityScreen(
+            entityType: CatalogEntityType.publisher,
+          ),
+        );
+
+      case AppRoutes.genres:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const CatalogEntityScreen(
+            entityType: CatalogEntityType.genre,
+          ),
         );
 
       case AppRoutes.addBook:

@@ -19,11 +19,13 @@ import '../../../providers/connectivity_provider.dart';
 class AddBookScreen extends ConsumerStatefulWidget {
   final String? initialIsbn;
   final String? initialTitle;
+  final ProductModel? existingBook;
 
   const AddBookScreen({
     super.key,
     this.initialIsbn,
     this.initialTitle,
+    this.existingBook,
   });
 
   @override
@@ -56,19 +58,77 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
 
   String? _submitError;
 
+  bool get _isEditMode => widget.existingBook != null;
+
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: widget.initialTitle ?? '');
-    _isbnController = TextEditingController(text: widget.initialIsbn ?? '');
-    if (widget.initialIsbn != null && widget.initialIsbn!.trim().isNotEmpty) {
+    final existing = widget.existingBook;
+    _titleController = TextEditingController(
+      text: existing?.name ?? widget.initialTitle ?? '',
+    );
+    _isbnController = TextEditingController(
+      text: existing?.isbn ?? widget.initialIsbn ?? '',
+    );
+
+    if (existing != null) {
+      _priceController.text = existing.listPrice == existing.listPrice.roundToDouble()
+          ? existing.listPrice.toStringAsFixed(0)
+          : existing.listPrice.toStringAsFixed(2);
+      _stockController.text = existing.bookQtyOnHand.toString();
+      _barcodeController.text = existing.barcode ?? existing.isbn ?? '';
+      _defaultCodeController.text = existing.defaultCode ?? '';
+      _editionController.text = existing.bookEdition ?? '';
+      if (existing.bookPublicationYear != null &&
+          existing.bookPublicationYear! > 0) {
+        _pubYearController.text = existing.bookPublicationYear.toString();
+      }
+      _selectedFormat = existing.bookFormat;
+      _selectedPublisherId = existing.publisherId;
+      _selectedCategoryIds.addAll(existing.posCategIds);
+    } else if (widget.initialIsbn != null &&
+        widget.initialIsbn!.trim().isNotEmpty) {
       _barcodeController.text = widget.initialIsbn!.trim();
     }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final isOnline = ref.read(isOnlineProvider);
       ref.read(bookDraftProvider.notifier).loadLookups(isOnline: isOnline);
       ref.read(bookDraftProvider.notifier).refreshPendingDrafts();
+
+      if (existing != null && isOnline) {
+        final detail = await ref
+            .read(bookDraftProvider.notifier)
+            .fetchBookEditDetail(existing.id);
+        if (!mounted || detail == null) return;
+        setState(() {
+          if (detail.authorIds.isNotEmpty) {
+            _selectedAuthorIds
+              ..clear()
+              ..addAll(detail.authorIds);
+          }
+          if (detail.publisherId != null) {
+            _selectedPublisherId = detail.publisherId;
+          }
+          if (detail.genreId != null) {
+            _selectedGenreId = detail.genreId;
+          }
+          if (detail.posCategIds.isNotEmpty) {
+            _selectedCategoryIds
+              ..clear()
+              ..addAll(detail.posCategIds);
+          }
+          if (detail.bookPages != null && detail.bookPages! > 0) {
+            _pagesController.text = detail.bookPages.toString();
+          }
+          if (detail.bookLanguage != null && detail.bookLanguage!.isNotEmpty) {
+            _languageController.text = detail.bookLanguage!;
+          }
+          if (detail.bookSubtitle != null && detail.bookSubtitle!.isNotEmpty) {
+            _subtitleController.text = detail.bookSubtitle!;
+          }
+        });
+      }
     });
   }
 
@@ -95,6 +155,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     if (isbn.isEmpty && barcode.isEmpty) return null;
 
     for (final p in products) {
+      if (widget.existingBook != null && p.id == widget.existingBook!.id) {
+        continue;
+      }
       final pIsbn = p.isbn?.trim().toLowerCase();
       final pIsbn10 = p.isbn10?.trim().toLowerCase();
       final pBarcode = p.barcode?.trim().toLowerCase();
@@ -178,9 +241,15 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           : _subtitleController.text.trim(),
     );
 
-    final result = await ref
-        .read(bookDraftProvider.notifier)
-        .submitBook(request, isOnline: isOnline);
+    final result = _isEditMode
+        ? await ref.read(bookDraftProvider.notifier).updateBook(
+              widget.existingBook!.id,
+              request,
+              isOnline: isOnline,
+            )
+        : await ref
+            .read(bookDraftProvider.notifier)
+            .submitBook(request, isOnline: isOnline);
 
     if (!mounted) return;
 
@@ -213,9 +282,13 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  isBangla
-                      ? '"${result.product!.name}" ক্যাটালগে যোগ হয়েছে'
-                      : '"${result.product!.name}" added to catalog',
+                  _isEditMode
+                      ? (isBangla
+                          ? '"${result.product!.name}" আপডেট হয়েছে'
+                          : '"${result.product!.name}" updated')
+                      : (isBangla
+                          ? '"${result.product!.name}" ক্যাটালগে যোগ হয়েছে'
+                          : '"${result.product!.name}" added to catalog'),
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w600,
@@ -540,7 +613,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
         title: Text(
-          isBangla ? 'নতুন বই যোগ করুন' : 'Add New Book',
+          _isEditMode
+              ? (isBangla ? 'বই সম্পাদনা করুন' : 'Edit Book')
+              : (isBangla ? 'নতুন বই যোগ করুন' : 'Add New Book'),
           style: TextStyle(
             fontFamily: isBangla ? 'HindSiliguri' : 'PlusJakartaSans',
             fontSize: 17,
@@ -1163,11 +1238,15 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                   label: Text(
                     draftState.isSubmitting
                         ? (isBangla ? 'সংরক্ষণ হচ্ছে…' : 'Saving…')
-                        : (isOnline
-                            ? (isBangla ? 'বই সংরক্ষণ করুন' : 'Save Book')
-                            : (isBangla
-                                ? 'অফলাইন ড্রাফট সংরক্ষণ'
-                                : 'Save Offline Draft')),
+                        : (_isEditMode
+                            ? (isBangla
+                                ? 'পরিবর্তন সংরক্ষণ করুন'
+                                : 'Save Changes')
+                            : (isOnline
+                                ? (isBangla ? 'বই সংরক্ষণ করুন' : 'Save Book')
+                                : (isBangla
+                                    ? 'অফলাইন ড্রাফট সংরক্ষণ'
+                                    : 'Save Offline Draft'))),
                     style: TextStyle(
                       fontFamily:
                           isBangla ? 'HindSiliguri' : 'PlusJakartaSans',

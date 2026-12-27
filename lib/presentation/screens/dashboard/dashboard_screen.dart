@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/localization/locale_provider.dart';
-import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
@@ -14,6 +13,7 @@ import '../../../providers/catalog_provider.dart';
 import '../../../providers/dashboard_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../widgets/brand_logo.dart';
+import '../../widgets/catalog_menu_button.dart';
 import '../../widgets/language_toggle_button.dart';
 import '../../widgets/sales_report_sheet.dart';
 
@@ -866,24 +866,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: AppColors.emerald),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      minimumSize: const Size(0, 30),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: const Icon(Icons.add_rounded, size: 15),
-                    label: Text(
-                      isBangla ? 'নতুন বই' : 'Add Book',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                    ),
-                    onPressed: () {
-                      Navigator.pushNamed(context, AppRoutes.addBook);
-                    },
-                  ),
+                  CatalogMenuButton(isBangla: isBangla),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,

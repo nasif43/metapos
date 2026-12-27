@@ -18,6 +18,7 @@ import '../../../providers/sync_queue_provider.dart';
 import '../../widgets/barcode_scanner_sheet.dart';
 import '../../widgets/book_cover_image.dart';
 import '../../widgets/brand_logo.dart';
+import '../../widgets/catalog_menu_button.dart';
 import '../../widgets/language_toggle_button.dart';
 import '../../widgets/multi_cart_tab_bar.dart';
 
@@ -403,12 +404,9 @@ class _CatalogMasterScreenState extends ConsumerState<CatalogMasterScreen>
           ),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add_box_rounded, color: Colors.white),
-            tooltip: isBangla ? 'নতুন বই যোগ করুন' : 'Add New Book',
-            onPressed: () {
-              Navigator.pushNamed(context, AppRoutes.addBook);
-            },
+          CatalogMenuButton(
+            isBangla: isBangla,
+            compactAppBarStyle: true,
           ),
           IconButton(
             icon: const Icon(Icons.history_rounded, color: Colors.white),

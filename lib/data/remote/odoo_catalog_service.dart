@@ -166,21 +166,34 @@ class OdooCatalogService {
 
   /// Fetches book authors from `book.author`.
   Future<List<BookLookupItem>> fetchAuthors({int limit = 500}) async {
-    return _fetchLookupItems('book.author', limit: limit);
+    return _fetchLookupItems(
+      'book.author',
+      fields: ['id', 'name', 'birth_year', 'website', 'book_count'],
+      limit: limit,
+    );
   }
 
   /// Fetches book publishers from `book.publisher`.
   Future<List<BookLookupItem>> fetchPublishers({int limit = 500}) async {
-    return _fetchLookupItems('book.publisher', limit: limit);
+    return _fetchLookupItems(
+      'book.publisher',
+      fields: ['id', 'name', 'website', 'note', 'book_count'],
+      limit: limit,
+    );
   }
 
   /// Fetches book genres from `book.genre`.
   Future<List<BookLookupItem>> fetchGenres({int limit = 500}) async {
-    return _fetchLookupItems('book.genre', limit: limit);
+    return _fetchLookupItems(
+      'book.genre',
+      fields: ['id', 'name', 'complete_name', 'parent_id', 'book_count'],
+      limit: limit,
+    );
   }
 
   Future<List<BookLookupItem>> _fetchLookupItems(
     String model, {
+    required List<String> fields,
     int limit = 500,
   }) async {
     final result = await client.executeCall(
@@ -188,7 +201,7 @@ class OdooCatalogService {
       'search_read',
       [[]],
       {
-        'fields': ['id', 'name'],
+        'fields': fields,
         'limit': limit,
         'order': 'name asc',
       },
@@ -204,35 +217,173 @@ class OdooCatalogService {
   }
 
   /// Creates a new author in Odoo `book.author` and returns the created lookup item.
-  Future<BookLookupItem> createAuthor(String name) async {
-    return _createLookupItem('book.author', name);
+  Future<BookLookupItem> createAuthor(
+    String name, {
+    int? birthYear,
+    String? website,
+  }) async {
+    final values = <String, dynamic>{
+      'name': name.trim(),
+      if (birthYear != null && birthYear > 0) 'birth_year': birthYear,
+      if (website != null && website.trim().isNotEmpty)
+        'website': website.trim(),
+    };
+    final created = await _createLookupRecord('book.author', values);
+    return BookLookupItem(
+      id: created,
+      name: name.trim(),
+      birthYear: birthYear,
+      website: website?.trim(),
+    );
+  }
+
+  /// Updates an existing author in Odoo `book.author`.
+  Future<BookLookupItem> updateAuthor(
+    int id, {
+    required String name,
+    int? birthYear,
+    String? website,
+  }) async {
+    final values = <String, dynamic>{
+      'name': name.trim(),
+      'birth_year': (birthYear != null && birthYear > 0) ? birthYear : false,
+      'website': (website != null && website.trim().isNotEmpty)
+          ? website.trim()
+          : false,
+    };
+    await client.executeCall('book.author', 'write', [
+      [id],
+      values,
+    ], {});
+    return BookLookupItem(
+      id: id,
+      name: name.trim(),
+      birthYear: birthYear,
+      website: website?.trim(),
+    );
+  }
+
+  /// Deletes an author in Odoo `book.author`.
+  Future<void> deleteAuthor(int id) async {
+    await client.executeCall('book.author', 'unlink', [
+      [id]
+    ], {});
   }
 
   /// Creates a new publisher in Odoo `book.publisher` and returns the created lookup item.
-  Future<BookLookupItem> createPublisher(String name) async {
-    return _createLookupItem('book.publisher', name);
+  Future<BookLookupItem> createPublisher(
+    String name, {
+    String? website,
+    String? note,
+  }) async {
+    final values = <String, dynamic>{
+      'name': name.trim(),
+      if (website != null && website.trim().isNotEmpty)
+        'website': website.trim(),
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    };
+    final created = await _createLookupRecord('book.publisher', values);
+    return BookLookupItem(
+      id: created,
+      name: name.trim(),
+      website: website?.trim(),
+      note: note?.trim(),
+    );
+  }
+
+  /// Updates an existing publisher in Odoo `book.publisher`.
+  Future<BookLookupItem> updatePublisher(
+    int id, {
+    required String name,
+    String? website,
+    String? note,
+  }) async {
+    final values = <String, dynamic>{
+      'name': name.trim(),
+      'website': (website != null && website.trim().isNotEmpty)
+          ? website.trim()
+          : false,
+      'note': (note != null && note.trim().isNotEmpty) ? note.trim() : false,
+    };
+    await client.executeCall('book.publisher', 'write', [
+      [id],
+      values,
+    ], {});
+    return BookLookupItem(
+      id: id,
+      name: name.trim(),
+      website: website?.trim(),
+      note: note?.trim(),
+    );
+  }
+
+  /// Deletes a publisher in Odoo `book.publisher`.
+  Future<void> deletePublisher(int id) async {
+    await client.executeCall('book.publisher', 'unlink', [
+      [id]
+    ], {});
   }
 
   /// Creates a new genre in Odoo `book.genre` and returns the created lookup item.
-  Future<BookLookupItem> createGenre(String name) async {
-    return _createLookupItem('book.genre', name);
+  Future<BookLookupItem> createGenre(
+    String name, {
+    int? parentId,
+  }) async {
+    final values = <String, dynamic>{
+      'name': name.trim(),
+      if (parentId != null && parentId > 0) 'parent_id': parentId,
+    };
+    final created = await _createLookupRecord('book.genre', values);
+    return BookLookupItem(
+      id: created,
+      name: name.trim(),
+      parentId: parentId,
+    );
   }
 
-  Future<BookLookupItem> _createLookupItem(String model, String name) async {
-    final trimmed = name.trim();
+  /// Updates an existing genre in Odoo `book.genre`.
+  Future<BookLookupItem> updateGenre(
+    int id, {
+    required String name,
+    int? parentId,
+  }) async {
+    final values = <String, dynamic>{
+      'name': name.trim(),
+      'parent_id': (parentId != null && parentId > 0) ? parentId : false,
+    };
+    await client.executeCall('book.genre', 'write', [
+      [id],
+      values,
+    ], {});
+    return BookLookupItem(
+      id: id,
+      name: name.trim(),
+      parentId: parentId,
+    );
+  }
+
+  /// Deletes a genre in Odoo `book.genre`.
+  Future<void> deleteGenre(int id) async {
+    await client.executeCall('book.genre', 'unlink', [
+      [id]
+    ], {});
+  }
+
+  Future<int> _createLookupRecord(
+    String model,
+    Map<String, dynamic> values,
+  ) async {
     final result = await client.executeCall(
       model,
       'create',
-      [
-        {'name': trimmed}
-      ],
+      [values],
       {},
     );
     final createdId = _extractCreatedId(result);
     if (createdId == null || createdId <= 0) {
       throw Exception('Failed to create $model record');
     }
-    return BookLookupItem(id: createdId, name: trimmed);
+    return createdId;
   }
 
   /// Creates a new book (`product.template` with `is_book=true`, `available_in_pos=true`)
@@ -340,6 +491,99 @@ class OdooCatalogService {
     }
 
     throw Exception('Book created in Odoo (#$templateId) but variant lookup failed');
+  }
+
+  /// Fetches full editable relational fields for an existing book (`product.product`).
+  Future<BookEditDetail?> fetchBookEditDetail(int productId) async {
+    final result = await client.executeCall(
+      'product.product',
+      'search_read',
+      [
+        [
+          ['id', '=', productId]
+        ]
+      ],
+      {
+        'fields': [
+          'author_ids',
+          'publisher_id',
+          'genre_id',
+          'pos_categ_ids',
+          'book_pages',
+          'book_language',
+          'book_subtitle',
+        ],
+        'limit': 1,
+      },
+    );
+
+    if (result is List &&
+        result.isNotEmpty &&
+        result.first is Map<String, dynamic>) {
+      return BookEditDetail.fromJson(result.first as Map<String, dynamic>);
+    }
+    return null;
+  }
+
+  /// Updates an existing book (`product.product` -> delegates to `product.template`)
+  /// in Odoo 19 and returns the refreshed [ProductModel].
+  Future<ProductModel> updateBook(
+    int productId,
+    CreateBookRequest request,
+  ) async {
+    final resolvedAuthors = List<int>.from(request.authorIds);
+    int? resolvedPublisherId = request.publisherId;
+    int? resolvedGenreId = request.genreId;
+
+    if (request.newAuthorName != null &&
+        request.newAuthorName!.trim().isNotEmpty) {
+      final createdAuthor = await createAuthor(request.newAuthorName!.trim());
+      if (!resolvedAuthors.contains(createdAuthor.id)) {
+        resolvedAuthors.add(createdAuthor.id);
+      }
+    }
+    if (resolvedPublisherId == null &&
+        request.newPublisherName != null &&
+        request.newPublisherName!.trim().isNotEmpty) {
+      final createdPub =
+          await createPublisher(request.newPublisherName!.trim());
+      resolvedPublisherId = createdPub.id;
+    }
+    if (resolvedGenreId == null &&
+        request.newGenreName != null &&
+        request.newGenreName!.trim().isNotEmpty) {
+      final createdGenre = await createGenre(request.newGenreName!.trim());
+      resolvedGenreId = createdGenre.id;
+    }
+
+    final payload = request.toOdooValues(
+      resolvedAuthorIds: resolvedAuthors,
+      resolvedPublisherId: resolvedPublisherId,
+      resolvedGenreId: resolvedGenreId,
+    );
+    // Avoid rewriting product type on existing products (Odoo restricts changing type once moves exist)
+    payload.remove('type');
+
+    await client.executeCall(
+      'product.product',
+      'write',
+      [
+        [productId],
+        payload,
+      ],
+      {},
+    );
+
+    final refreshed = await fetchProducts(
+      limit: 1,
+      additionalDomain: [
+        ['id', '=', productId],
+      ],
+    );
+    if (refreshed.isNotEmpty) {
+      return refreshed.first;
+    }
+    throw Exception('Book updated in Odoo (#$productId) but refresh failed');
   }
 
   int? _extractCreatedId(dynamic result) {

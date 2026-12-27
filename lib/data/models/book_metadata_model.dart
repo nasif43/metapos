@@ -1,26 +1,69 @@
 import 'dart:convert';
 import 'product_model.dart';
 
-/// Lightweight lookup record for Odoo `book.author`, `book.publisher`, and `book.genre`.
+/// Lightweight lookup & management record for Odoo `book.author`, `book.publisher`, and `book.genre`.
 class BookLookupItem {
   final int id;
   final String name;
+  final int bookCount;
+  final int? birthYear;
+  final String? website;
+  final String? note;
+  final int? parentId;
+  final String? parentName;
+  final String? completeName;
 
   const BookLookupItem({
     required this.id,
     required this.name,
+    this.bookCount = 0,
+    this.birthYear,
+    this.website,
+    this.note,
+    this.parentId,
+    this.parentName,
+    this.completeName,
   });
 
   factory BookLookupItem.fromJson(Map<String, dynamic> json) {
+    int? parsedParentId;
+    String? parsedParentName;
+    final rawParent = json['parent_id'];
+    if (rawParent is List && rawParent.isNotEmpty) {
+      parsedParentId = (rawParent[0] as num?)?.toInt();
+      if (rawParent.length > 1 && rawParent[1] is String) {
+        parsedParentName = rawParent[1] as String;
+      }
+    } else if (rawParent is num) {
+      parsedParentId = rawParent.toInt();
+    }
+
     return BookLookupItem(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? '',
+      bookCount: (json['book_count'] as num?)?.toInt() ?? 0,
+      birthYear: (json['birth_year'] as num?)?.toInt(),
+      website: json['website'] is String ? json['website'] as String : null,
+      note: json['note'] is String ? json['note'] as String : null,
+      parentId: parsedParentId,
+      parentName: parsedParentName ??
+          (json['parent_name'] is String ? json['parent_name'] as String : null),
+      completeName: json['complete_name'] is String
+          ? json['complete_name'] as String
+          : null,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
+        'book_count': bookCount,
+        if (birthYear != null) 'birth_year': birthYear,
+        if (website != null) 'website': website,
+        if (note != null) 'note': note,
+        if (parentId != null) 'parent_id': parentId,
+        if (parentName != null) 'parent_name': parentName,
+        if (completeName != null) 'complete_name': completeName,
       };
 
   @override
@@ -320,4 +363,73 @@ class BookCreateResult {
   });
 
   bool get isSuccess => errorMessage == null && (product != null || draft != null);
+}
+
+/// Extra relational & descriptive fields fetched from Odoo when editing an existing book.
+class BookEditDetail {
+  final List<int> authorIds;
+  final int? publisherId;
+  final int? genreId;
+  final List<int> posCategIds;
+  final int? bookPages;
+  final String? bookLanguage;
+  final String? bookSubtitle;
+
+  const BookEditDetail({
+    this.authorIds = const [],
+    this.publisherId,
+    this.genreId,
+    this.posCategIds = const [],
+    this.bookPages,
+    this.bookLanguage,
+    this.bookSubtitle,
+  });
+
+  factory BookEditDetail.fromJson(Map<String, dynamic> json) {
+    int? parseM2o(dynamic raw) {
+      if (raw is List && raw.isNotEmpty && raw.first is num) {
+        return (raw.first as num).toInt();
+      }
+      if (raw is num) return raw.toInt();
+      return null;
+    }
+
+    List<int> parseM2m(dynamic raw) {
+      if (raw is List) {
+        return raw.whereType<num>().map((e) => e.toInt()).toList();
+      }
+      return const [];
+    }
+
+    return BookEditDetail(
+      authorIds: parseM2m(json['author_ids']),
+      publisherId: parseM2o(json['publisher_id']),
+      genreId: parseM2o(json['genre_id']),
+      posCategIds: parseM2m(json['pos_categ_ids']),
+      bookPages: (json['book_pages'] as num?)?.toInt(),
+      bookLanguage:
+          json['book_language'] is String ? json['book_language'] as String : null,
+      bookSubtitle:
+          json['book_subtitle'] is String ? json['book_subtitle'] as String : null,
+    );
+  }
+}
+
+/// Summary returned after importing books from an Excel (`.xlsx`) workbook.
+class BookExcelImportSummary {
+  final int created;
+  final int updated;
+  final int queuedOffline;
+  final int failed;
+  final List<String> errors;
+
+  const BookExcelImportSummary({
+    this.created = 0,
+    this.updated = 0,
+    this.queuedOffline = 0,
+    this.failed = 0,
+    this.errors = const [],
+  });
+
+  int get totalProcessed => created + updated + queuedOffline;
 }

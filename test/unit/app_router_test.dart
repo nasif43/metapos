@@ -16,6 +16,11 @@ void main() {
       expect(AppRoutes.dashboard, equals('/dashboard'));
       expect(AppRoutes.login, equals('/login'));
       expect(AppRoutes.catalog, equals('/catalog'));
+      expect(AppRoutes.bookList, equals('/catalog/books'));
+      expect(AppRoutes.stockBooks, equals('/catalog/stock-books'));
+      expect(AppRoutes.authors, equals('/catalog/authors'));
+      expect(AppRoutes.publishers, equals('/catalog/publishers'));
+      expect(AppRoutes.genres, equals('/catalog/genres'));
       expect(AppRoutes.addBook, equals('/catalog/add-book'));
       expect(AppRoutes.cart, equals('/cart'));
       expect(AppRoutes.customer, equals('/customer'));
@@ -27,12 +32,17 @@ void main() {
     });
 
     test('allRoutes list includes root and all defined routes', () {
-      expect(AppRoutes.allRoutes.length, equals(12));
+      expect(AppRoutes.allRoutes.length, equals(17));
       expect(AppRoutes.allRoutes, containsAll([
         '/',
         '/dashboard',
         '/login',
         '/catalog',
+        '/catalog/books',
+        '/catalog/stock-books',
+        '/catalog/authors',
+        '/catalog/publishers',
+        '/catalog/genres',
         '/catalog/add-book',
         '/cart',
         '/customer',

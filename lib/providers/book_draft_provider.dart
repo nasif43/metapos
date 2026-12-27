@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../core/utils/user_error_message.dart';
 import '../data/local/database_helper.dart';
 import '../data/models/book_metadata_model.dart';
+import '../data/models/product_model.dart';
 import '../data/remote/json_rpc_client.dart';
 import '../data/remote/odoo_catalog_service.dart';
 import 'catalog_provider.dart';
@@ -189,6 +190,104 @@ class BookDraftNotifier extends StateNotifier<BookDraftState> {
     return created;
   }
 
+  /// Creates or updates an author in Odoo `book.author` and updates local cache.
+  Future<BookLookupItem> saveAuthor({
+    int? id,
+    required String name,
+    int? birthYear,
+    String? website,
+  }) async {
+    final saved = id == null
+        ? await catalogService.createAuthor(
+            name,
+            birthYear: birthYear,
+            website: website,
+          )
+        : await catalogService.updateAuthor(
+            id,
+            name: name,
+            birthYear: birthYear,
+            website: website,
+          );
+    final updated = [
+      ...state.authors.where((a) => a.id != saved.id),
+      saved,
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    if (mounted) state = state.copyWith(authors: updated);
+    await dbHelper.cacheBookLookups('authors', updated);
+    return saved;
+  }
+
+  /// Deletes an author in Odoo `book.author` and updates local cache.
+  Future<void> deleteAuthor(int id) async {
+    await catalogService.deleteAuthor(id);
+    final updated = state.authors.where((a) => a.id != id).toList();
+    if (mounted) state = state.copyWith(authors: updated);
+    await dbHelper.cacheBookLookups('authors', updated);
+  }
+
+  /// Creates or updates a publisher in Odoo `book.publisher` and updates local cache.
+  Future<BookLookupItem> savePublisher({
+    int? id,
+    required String name,
+    String? website,
+    String? note,
+  }) async {
+    final saved = id == null
+        ? await catalogService.createPublisher(
+            name,
+            website: website,
+            note: note,
+          )
+        : await catalogService.updatePublisher(
+            id,
+            name: name,
+            website: website,
+            note: note,
+          );
+    final updated = [
+      ...state.publishers.where((p) => p.id != saved.id),
+      saved,
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    if (mounted) state = state.copyWith(publishers: updated);
+    await dbHelper.cacheBookLookups('publishers', updated);
+    return saved;
+  }
+
+  /// Deletes a publisher in Odoo `book.publisher` and updates local cache.
+  Future<void> deletePublisher(int id) async {
+    await catalogService.deletePublisher(id);
+    final updated = state.publishers.where((p) => p.id != id).toList();
+    if (mounted) state = state.copyWith(publishers: updated);
+    await dbHelper.cacheBookLookups('publishers', updated);
+  }
+
+  /// Creates or updates a genre in Odoo `book.genre` and updates local cache.
+  Future<BookLookupItem> saveGenre({
+    int? id,
+    required String name,
+    int? parentId,
+  }) async {
+    final saved = id == null
+        ? await catalogService.createGenre(name, parentId: parentId)
+        : await catalogService.updateGenre(id, name: name, parentId: parentId);
+    final updated = [
+      ...state.genres.where((g) => g.id != saved.id),
+      saved,
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    if (mounted) state = state.copyWith(genres: updated);
+    await dbHelper.cacheBookLookups('genres', updated);
+    return saved;
+  }
+
+  /// Deletes a genre in Odoo `book.genre` and updates local cache.
+  Future<void> deleteGenre(int id) async {
+    await catalogService.deleteGenre(id);
+    final updated = state.genres.where((g) => g.id != id).toList();
+    if (mounted) state = state.copyWith(genres: updated);
+    await dbHelper.cacheBookLookups('genres', updated);
+  }
+
   /// Submits a new book.
   ///
   /// - When online, attempts direct creation in Odoo 19 and caches the returned product.
@@ -297,6 +396,211 @@ class BookDraftNotifier extends StateNotifier<BookDraftState> {
   Future<void> deleteDraft(String uuid) async {
     await dbHelper.deleteBookDraft(uuid);
     await refreshPendingDrafts();
+  }
+
+  /// Fetches extra editable fields (`author_ids`, `genre_id`, `pages`, etc.) for an existing book.
+  Future<BookEditDetail?> fetchBookEditDetail(int productId) async {
+    try {
+      return await catalogService.fetchBookEditDetail(productId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Updates an existing book in Odoo 19 and refreshes the local catalog cache.
+  Future<BookCreateResult> updateBook(
+    int productId,
+    CreateBookRequest request, {
+    bool isOnline = true,
+  }) async {
+    if (!mounted) {
+      return const BookCreateResult(
+        synced: false,
+        errorMessage: 'Screen closed',
+      );
+    }
+    if (!isOnline) {
+      return const BookCreateResult(
+        synced: false,
+        errorMessage:
+            'Editing an existing book requires an internet connection.',
+      );
+    }
+
+    state = state.copyWith(isSubmitting: true, clearError: true);
+    try {
+      final updated = await catalogService.updateBook(productId, request);
+      await catalogNotifier.upsertLocalProduct(updated);
+      if (mounted) {
+        state = state.copyWith(isSubmitting: false);
+      }
+      return BookCreateResult(synced: true, product: updated);
+    } catch (e) {
+      final friendly = UserErrorMessage.format(e);
+      if (mounted) {
+        state = state.copyWith(isSubmitting: false, lastError: friendly);
+      }
+      return BookCreateResult(synced: false, errorMessage: friendly);
+    }
+  }
+
+  /// Imports parsed Excel book rows into Odoo (updating existing matches by ISBN/barcode/title,
+  /// creating new ones live when online, or queuing new ones offline when disconnected).
+  Future<BookExcelImportSummary> importBooksFromRequests(
+    List<CreateBookRequest> requests, {
+    bool isOnline = true,
+  }) async {
+    int created = 0;
+    int updated = 0;
+    int queuedOffline = 0;
+    int failed = 0;
+    final errors = <String>[];
+
+    // Ensure lookup tables are loaded so author/publisher/genre names resolve to existing IDs
+    if (isOnline &&
+        state.authors.isEmpty &&
+        state.publishers.isEmpty &&
+        state.genres.isEmpty) {
+      await loadLookups(isOnline: true);
+    }
+
+    final existingProducts = List<ProductModel>.from(
+      catalogNotifier.state.products,
+    );
+
+    for (var i = 0; i < requests.length; i++) {
+      final rawReq = requests[i];
+      final resolvedReq = _resolveLookupNamesFromCache(rawReq);
+
+      // Find existing match by ISBN, Barcode, or exact Title
+      ProductModel? match;
+      final isbn = resolvedReq.isbn?.trim().toLowerCase();
+      final barcode = resolvedReq.barcode?.trim().toLowerCase();
+      final title = resolvedReq.name.trim().toLowerCase();
+
+      for (final p in existingProducts) {
+        final pIsbn = p.isbn?.trim().toLowerCase();
+        final pBarcode = p.barcode?.trim().toLowerCase();
+        if (isbn != null &&
+            isbn.isNotEmpty &&
+            (pIsbn == isbn || pBarcode == isbn)) {
+          match = p;
+          break;
+        }
+        if (barcode != null &&
+            barcode.isNotEmpty &&
+            (pBarcode == barcode || pIsbn == barcode)) {
+          match = p;
+          break;
+        }
+        if (p.name.trim().toLowerCase() == title) {
+          match = p;
+          break;
+        }
+      }
+
+      if (match != null && isOnline) {
+        final res = await updateBook(match.id, resolvedReq, isOnline: true);
+        if (res.isSuccess && res.product != null) {
+          updated++;
+        } else {
+          failed++;
+          errors.add(
+            'Row ${i + 2} (${resolvedReq.name}): ${res.errorMessage ?? 'Update failed'}',
+          );
+        }
+      } else {
+        final res = await submitBook(resolvedReq, isOnline: isOnline);
+        if (res.isSuccess) {
+          if (res.synced && res.product != null) {
+            created++;
+            existingProducts.add(res.product!);
+          } else {
+            queuedOffline++;
+          }
+        } else {
+          failed++;
+          errors.add(
+            'Row ${i + 2} (${resolvedReq.name}): ${res.errorMessage ?? 'Create failed'}',
+          );
+        }
+      }
+    }
+
+    return BookExcelImportSummary(
+      created: created,
+      updated: updated,
+      queuedOffline: queuedOffline,
+      failed: failed,
+      errors: errors,
+    );
+  }
+
+  CreateBookRequest _resolveLookupNamesFromCache(CreateBookRequest req) {
+    final authorIds = List<int>.from(req.authorIds);
+    String? remainingNewAuthor = req.newAuthorName;
+    if (remainingNewAuthor != null && remainingNewAuthor.trim().isNotEmpty) {
+      final target = remainingNewAuthor.trim().toLowerCase();
+      for (final a in state.authors) {
+        if (a.name.trim().toLowerCase() == target) {
+          if (!authorIds.contains(a.id)) authorIds.add(a.id);
+          remainingNewAuthor = null;
+          break;
+        }
+      }
+    }
+
+    int? publisherId = req.publisherId;
+    String? remainingNewPublisher = req.newPublisherName;
+    if (publisherId == null &&
+        remainingNewPublisher != null &&
+        remainingNewPublisher.trim().isNotEmpty) {
+      final target = remainingNewPublisher.trim().toLowerCase();
+      for (final p in state.publishers) {
+        if (p.name.trim().toLowerCase() == target) {
+          publisherId = p.id;
+          remainingNewPublisher = null;
+          break;
+        }
+      }
+    }
+
+    int? genreId = req.genreId;
+    String? remainingNewGenre = req.newGenreName;
+    if (genreId == null &&
+        remainingNewGenre != null &&
+        remainingNewGenre.trim().isNotEmpty) {
+      final target = remainingNewGenre.trim().toLowerCase();
+      for (final g in state.genres) {
+        if (g.name.trim().toLowerCase() == target) {
+          genreId = g.id;
+          remainingNewGenre = null;
+          break;
+        }
+      }
+    }
+
+    return CreateBookRequest(
+      name: req.name,
+      listPrice: req.listPrice,
+      bookQtyOnHand: req.bookQtyOnHand,
+      isbn: req.isbn,
+      barcode: req.barcode,
+      defaultCode: req.defaultCode,
+      authorIds: authorIds,
+      newAuthorName: remainingNewAuthor,
+      publisherId: publisherId,
+      newPublisherName: remainingNewPublisher,
+      genreId: genreId,
+      newGenreName: remainingNewGenre,
+      posCategIds: req.posCategIds,
+      bookFormat: req.bookFormat,
+      bookEdition: req.bookEdition,
+      bookPublicationYear: req.bookPublicationYear,
+      bookPages: req.bookPages,
+      bookLanguage: req.bookLanguage,
+      bookSubtitle: req.bookSubtitle,
+    );
   }
 
   bool _isNetworkError(Object error) {

@@ -6,6 +6,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.5] - 2026-12-27
+
+### Added
+- **Odoo Web-Aligned `ক্যাটালগ` (Catalog) Dropdown Menu**:
+  - Replaced separate `নতুন বই` buttons on the Dashboard and POS Register with a single **ক্যাটালগ ▾ / Catalog ▾** dropdown mirroring Odoo Web POS 1:1:
+    - **বই (Books)** — Full book list with search, camera ISBN lookup, stock filters, tap-to-edit, and Excel Import/Export.
+    - **লেখকগণ (Authors)** — Live Odoo 19 `book.author` management (list, search, create, edit, delete with birth year, website, and book counts).
+    - **মজুদ বই (In-Stock Books)** — Book list pre-filtered to currently in-stock titles (`book_qty_on_hand > 0`) for fast stock auditing and edits.
+    - **প্রকাশকগণ (Publishers)** — Live Odoo 19 `book.publisher` management (list, search, create, edit, delete with website, notes, and book counts).
+    - **ধরন (Genres)** — Live Odoo 19 `book.genre` management (list, search, create, edit, delete with parent genre hierarchy and book counts).
+- **Book List & Edit Book Flow**:
+  - Added `BookListScreen` (`/catalog/books` and `/catalog/stock-books`) where users can browse all books, filter by stock status (`All`, `In Stock`, `Low Stock`, `Out of Stock`), scan an ISBN to jump straight to a book, and tap any book to edit its title, price, stock quantity, ISBN/barcode, author(s), publisher, genre, categories, format, edition, year, pages, language, and SKU directly in Odoo 19 (`product.product.write`).
+- **Excel (`.xlsx`) Import & Export**:
+  - Added **Import Excel** and **Export Excel** buttons (plus sample `.xlsx` template download & native Share) directly on the Book List screen.
+  - Pure-Dart OOXML `.xlsx` writer/reader with full UTF-8 Bangla script support (`Title`, `ISBN`, `Barcode`, `Price (BDT)`, `Stock Qty`, `Authors`, `Publisher`, `Genre`, `Format`, `Edition`, `Year`, `SKU`).
+  - Importing automatically matches existing books by ISBN/barcode/title to update them in Odoo and creates new books (or queues them to the SQLite offline draft queue when disconnected).
+
+### Changed & Improved
+- **Android Packaging & Low-Storage Resilience**:
+  - Set `android:installLocation="auto"` in `AndroidManifest.xml` and enabled R8 code & resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) with tailored ProGuard rules.
+  - Simplified GitHub Releases to publish a single signed **`arm64-v8a`** APK download to avoid multi-APK confusion.
+
+---
+
+## [1.1.4] - 2026-12-27
+
+### Added & Changed
+- **Camera Icon Standardization**:
+  - Replaced all barcode/QR scanner icons (`Icons.barcode_reader`, `Icons.qr_code_scanner_rounded`) across Catalog, Order History, Book Scanner, and Receipt Scanner with the camera icon (`Icons.camera_alt_rounded`).
+- **Add New Books to Odoo 19 from Mobile (with Offline Draft Queue)**:
+  - Added `AddBookScreen` (`/catalog/add-book`) with inline camera ISBN scanning, duplicate ISBN detection, searchable & inline-creatable Author/Publisher/Genre pickers, POS category chips, and direct Odoo 19 `product.template` creation (`is_book = true`, `available_in_pos = true`, `book_qty_on_hand`).
+  - Added SQLite offline book draft queue (`local_book_drafts`) that saves new books locally when offline (or on network failure) and auto-syncs to Odoo on reconnection or manual Sync.
+  - Added *"Add New Book with this ISBN"* CTA directly inside the Barcode Scanner when a scanned ISBN is not yet in the catalog, plus *"Add New Book"* in Catalog empty search results.
+
+---
+
 ## [1.1.3] - 2026-12-21
 
 ### Changed & Fixed
