@@ -8,7 +8,7 @@ description: MetaPOS Flutter mobile POS for Odoo 19 — architecture guardrails,
 - **App:** MetaPOS — Flutter mobile POS client for Odoo 19 Book Fair POS (`com.metaposbd.metapos`).
 - **Repo:** `/home/muhts/dev/work/metamorphosis/metapos` (`git@github.com:nasif43/metapos.git`).
 - **Branches:** `main` (production) and `improvements` (active development — fast-forward `main` to `improvements` on release).
-- **Latest Release:** `v1.1.5` (`version: 1.1.5+2016`) — always increment the build number monotonically (`+2017`, `+2018`, ...).
+- **Latest Release:** `v1.1.6` (`version: 1.1.6+2017`) — always increment the build number monotonically (`+2018`, `+2019`, ...).
 - **Odoo 19 Production Reference Server:** `https://zskm.metaposbd.com` (`db: zskm`). Never hardcode server URLs, database names, or demo credentials in app source code; connection details and optional saved credentials persist per-device in SQLite (`app_settings`).
 - **Odoo Projects Tracking:** Project `MetaPOS BD` (`project_id: 206`), developer `Muhtasim Hossain` (`id: 93`) via `projects-odoo` MCP.
 
@@ -40,10 +40,10 @@ description: MetaPOS Flutter mobile POS for Odoo 19 — architecture guardrails,
   - Update via `product.product.write` (omitting `type`), then refresh `product.product`.
 - **Catalog Dropdown (`ক্যাটালগ ▾` / `Catalog ▾` via `CatalogMenuButton`):**
   1. `বই` (Books) → `/catalog/books` (`BookListScreen`, search/camera ISBN/edit/Excel `.xlsx` import & export)
-  2. `লেখকগণ` (Authors) → `/catalog/authors` (`book.author` full CRUD)
+  2. `লেখকগণ` (Authors) → `/catalog/authors` (`book.author` full CRUD + Excel `.xlsx` import & export)
   3. `মজুদ বই` (In-Stock Books) → `/catalog/stock-books` (`BookListScreen(initialStockOnly: true)`)
-  4. `প্রকাশকগণ` (Publishers) → `/catalog/publishers` (`book.publisher` full CRUD)
-  5. `ধরন` (Genres) → `/catalog/genres` (`book.genre` full CRUD)
+  4. `প্রকাশকগণ` (Publishers) → `/catalog/publishers` (`book.publisher` full CRUD + Excel `.xlsx` import & export)
+  5. `ধরন` (Genres) → `/catalog/genres` (`book.genre` full CRUD + Excel `.xlsx` import & export)
 - **Implicit Offline-First Queues (Auto-Sync on Reconnection):**
   - **Orders:** `local_orders` (`SyncQueueNotifier`) with FIFO replay and automatic session re-binding.
   - **New Books:** `local_book_drafts` (`BookDraftNotifier`) queues new books when offline or on network failure, caches author/publisher/genre lookups, and auto-syncs on reconnection (`ConnectivityNotifier`) and manual Sync.

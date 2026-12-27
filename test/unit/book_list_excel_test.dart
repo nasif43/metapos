@@ -139,6 +139,94 @@ void main() {
       expect(parsed.rows.length, 1);
       expect(parsed.rows.first.name, 'পদ্মা নদীর মাঝি');
     });
+
+    test('authors export/import round-trip and sample template work with Bangla UTF-8',
+        () {
+      const authors = [
+        BookLookupItem(
+          id: 1,
+          name: 'হুমায়ূন আহমেদ',
+          birthYear: 1948,
+          website: 'https://humayun.example.com',
+          bookCount: 42,
+        ),
+        BookLookupItem(
+          id: 2,
+          name: 'George Orwell',
+          birthYear: 1903,
+          bookCount: 5,
+        ),
+      ];
+
+      final bytes = BookExcelService.buildAuthorsWorkbookBytes(authors);
+      final parsed = BookExcelService.parseAuthorsWorkbookBytes(bytes);
+      expect(parsed.warnings, isEmpty);
+      expect(parsed.rows.length, 2);
+      expect(parsed.rows[0].name, 'হুমায়ূন আহমেদ');
+      expect(parsed.rows[0].birthYear, 1948);
+      expect(parsed.rows[0].website, 'https://humayun.example.com');
+      expect(parsed.rows[1].name, 'George Orwell');
+      expect(parsed.rows[1].birthYear, 1903);
+
+      final tpl = BookExcelService.parseAuthorsWorkbookBytes(
+        BookExcelService.buildAuthorsTemplateWorkbookBytes(),
+      );
+      expect(tpl.warnings, isEmpty);
+      expect(tpl.rows.length, 1);
+      expect(tpl.rows.first.name, 'হুমায়ূন আহমেদ');
+    });
+
+    test('publishers export/import round-trip and sample template work', () {
+      const publishers = [
+        BookLookupItem(
+          id: 10,
+          name: 'প্রথমা প্রকাশন',
+          website: 'https://prothoma.com',
+          note: 'ঢাকা',
+          bookCount: 19,
+        ),
+      ];
+
+      final bytes = BookExcelService.buildPublishersWorkbookBytes(publishers);
+      final parsed = BookExcelService.parsePublishersWorkbookBytes(bytes);
+      expect(parsed.warnings, isEmpty);
+      expect(parsed.rows.length, 1);
+      expect(parsed.rows.first.name, 'প্রথমা প্রকাশন');
+      expect(parsed.rows.first.website, 'https://prothoma.com');
+      expect(parsed.rows.first.note, 'ঢাকা');
+
+      final tpl = BookExcelService.parsePublishersWorkbookBytes(
+        BookExcelService.buildPublishersTemplateWorkbookBytes(),
+      );
+      expect(tpl.warnings, isEmpty);
+      expect(tpl.rows.length, 1);
+    });
+
+    test('genres export/import round-trip and sample template work', () {
+      const genres = [
+        BookLookupItem(
+          id: 20,
+          name: 'ঐতিহাসিক উপন্যাস',
+          parentId: 19,
+          parentName: 'উপন্যাস',
+          completeName: 'উপন্যাস / ঐতিহাসিক উপন্যাস',
+          bookCount: 8,
+        ),
+      ];
+
+      final bytes = BookExcelService.buildGenresWorkbookBytes(genres);
+      final parsed = BookExcelService.parseGenresWorkbookBytes(bytes);
+      expect(parsed.warnings, isEmpty);
+      expect(parsed.rows.length, 1);
+      expect(parsed.rows.first.name, 'ঐতিহাসিক উপন্যাস');
+      expect(parsed.rows.first.parentName, 'উপন্যাস');
+
+      final tpl = BookExcelService.parseGenresWorkbookBytes(
+        BookExcelService.buildGenresTemplateWorkbookBytes(),
+      );
+      expect(tpl.warnings, isEmpty);
+      expect(tpl.rows.length, 1);
+    });
   });
 
   group('OdooCatalogService.updateBook & Bulk Excel Import', () {
@@ -307,6 +395,109 @@ void main() {
       expect(summary.failed, 0);
       expect(catalogNotifier.state.products.length, 2);
     });
+
+    test(
+      'importAuthorsFromRows, importPublishersFromRows, and importGenresFromRows upsert records and auto-create parent genres',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('metapos_ent_imp_');
+        final dbHelper = DatabaseHelper(customDbPath: '${tempDir.path}/ent.db');
+        addTearDown(() async {
+          await dbHelper.close();
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        int nextId = 500;
+        final rpcCalls = <String>[];
+        final mockHttp = MockClient((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final params = body['params'] as Map<String, dynamic>;
+          final model = params['model'] as String;
+          final method = params['method'] as String;
+          rpcCalls.add('$model.$method');
+
+          dynamic result;
+          if (method == 'create') {
+            result = nextId++;
+          } else if (method == 'write') {
+            result = true;
+          } else if (method == 'search_read') {
+            result = [];
+          }
+
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({'jsonrpc': '2.0', 'id': body['id'], 'result': result}),
+            ),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        });
+
+        final catalogNotifier =
+            CatalogNotifier(catalogRepository: _MemCatalogRepo(const []));
+        final rpc = OdooJsonRpcClient(
+          baseUrl: 'https://zskm.metaposbd.com',
+          sessionId: 'sess',
+          httpClient: mockHttp,
+        );
+        final draftNotifier = BookDraftNotifier(
+          dbHelper: dbHelper,
+          catalogService: OdooCatalogService(client: rpc),
+          catalogNotifier: catalogNotifier,
+        );
+
+        // Seed one existing author to verify update vs create
+        await draftNotifier.saveAuthor(name: 'হুমায়ূন আহমেদ', birthYear: 1948);
+        rpcCalls.clear();
+
+        final authorSummary = await draftNotifier.importAuthorsFromRows(
+          const [
+            CatalogEntityImportRow(
+              name: 'হুমায়ূন আহমেদ',
+              website: 'https://humayun.example.com',
+            ),
+            CatalogEntityImportRow(
+              name: 'রবীন্দ্রনাথ ঠাকুর',
+              birthYear: 1861,
+            ),
+          ],
+        );
+        expect(authorSummary.updated, 1);
+        expect(authorSummary.created, 1);
+        expect(authorSummary.failed, 0);
+        expect(draftNotifier.state.authors.length, 2);
+
+        final pubSummary = await draftNotifier.importPublishersFromRows(
+          const [
+            CatalogEntityImportRow(
+              name: 'প্রথমা প্রকাশন',
+              website: 'https://prothoma.com',
+              note: 'ঢাকা',
+            ),
+          ],
+        );
+        expect(pubSummary.created, 1);
+        expect(pubSummary.failed, 0);
+        expect(draftNotifier.state.publishers.length, 1);
+
+        // Genre with a parent that does not exist yet should create parent first
+        final genreSummary = await draftNotifier.importGenresFromRows(
+          const [
+            CatalogEntityImportRow(
+              name: 'ঐতিহাসিক উপন্যাস',
+              parentName: 'উপন্যাস',
+            ),
+          ],
+        );
+        expect(genreSummary.created, 1);
+        expect(genreSummary.failed, 0);
+        expect(draftNotifier.state.genres.length, 2);
+        expect(
+          rpcCalls.where((c) => c == 'book.genre.create').length,
+          2,
+        );
+      },
+    );
   });
 
   group('BookListScreen & Edit Mode Responsive Widget Tests', () {
@@ -434,38 +625,47 @@ void main() {
     );
 
     for (final entityType in CatalogEntityType.values) {
-      testWidgets(
-        'CatalogEntityScreen (${entityType.name}) renders cleanly at 360x800',
-        (tester) async {
-          tester.view.physicalSize = const Size(360, 800);
-          tester.view.devicePixelRatio = 1.0;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
+      for (final size in const [
+        Size(360, 800),
+        Size(390, 844),
+        Size(412, 915),
+      ]) {
+        testWidgets(
+          'CatalogEntityScreen (${entityType.name}) renders Excel actions cleanly at ${size.width.toInt()}x${size.height.toInt()}',
+          (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1.0;
+            addTearDown(tester.view.resetPhysicalSize);
+            addTearDown(tester.view.resetDevicePixelRatio);
 
-          final container = ProviderContainer(
-            overrides: [
-              connectivityServiceProvider.overrideWithValue(
-                _FixedConnectivity(false),
+            final container = ProviderContainer(
+              overrides: [
+                connectivityServiceProvider.overrideWithValue(
+                  _FixedConnectivity(false),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: MaterialApp(
+                  home: CatalogEntityScreen(entityType: entityType),
+                ),
               ),
-            ],
-          );
-          addTearDown(container.dispose);
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
 
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: MaterialApp(
-                home: CatalogEntityScreen(entityType: entityType),
-              ),
-            ),
-          );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 300));
-
-          expect(find.byIcon(Icons.add_box_rounded), findsOneWidget);
-          expect(tester.takeException(), isNull);
-        },
-      );
+            expect(find.byIcon(Icons.add_box_rounded), findsOneWidget);
+            expect(find.byIcon(Icons.more_vert_rounded), findsOneWidget);
+            expect(find.byIcon(Icons.file_upload_outlined), findsOneWidget);
+            expect(find.byIcon(Icons.file_download_outlined), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
     }
   });
 }

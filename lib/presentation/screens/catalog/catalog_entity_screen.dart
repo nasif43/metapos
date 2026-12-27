@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/localization/locale_provider.dart';
+import '../../../core/services/book_excel_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
@@ -32,6 +33,7 @@ class CatalogEntityScreen extends ConsumerStatefulWidget {
 
 class _CatalogEntityScreenState extends ConsumerState<CatalogEntityScreen> {
   final _searchController = TextEditingController();
+  bool _isBusyExcel = false;
 
   @override
   void initState() {
@@ -89,6 +91,341 @@ class _CatalogEntityScreenState extends ConsumerState<CatalogEntityScreen> {
         return state.publishers;
       case CatalogEntityType.genre:
         return state.genres;
+    }
+  }
+
+  String _filePrefix() {
+    switch (widget.entityType) {
+      case CatalogEntityType.author:
+        return 'MetaPOS_Authors';
+      case CatalogEntityType.publisher:
+        return 'MetaPOS_Publishers';
+      case CatalogEntityType.genre:
+        return 'MetaPOS_Genres';
+    }
+  }
+
+  Future<void> _exportToExcel(
+    List<BookLookupItem> items,
+    bool isBangla,
+  ) async {
+    if (_isBusyExcel) return;
+    setState(() => _isBusyExcel = true);
+    try {
+      final bytes = items.isEmpty
+          ? _buildTemplateBytes()
+          : switch (widget.entityType) {
+              CatalogEntityType.author =>
+                BookExcelService.buildAuthorsWorkbookBytes(items),
+              CatalogEntityType.publisher =>
+                BookExcelService.buildPublishersWorkbookBytes(items),
+              CatalogEntityType.genre =>
+                BookExcelService.buildGenresWorkbookBytes(items),
+            };
+      final prefix =
+          items.isEmpty ? '${_filePrefix()}_Template' : _filePrefix();
+      final savedPath = await BookExcelService.saveWorkbookToDevice(
+        bytes,
+        prefix: prefix,
+      );
+      if (!mounted) return;
+      final fileName = savedPath.split('/').last;
+      final titleLabel = _title(isBangla);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.surfaceDark,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+            side: const BorderSide(color: AppColors.emerald, width: 1.5),
+          ),
+          content: Row(
+            children: [
+              const Icon(
+                Icons.check_circle_rounded,
+                color: AppColors.emerald,
+                size: 22,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  isBangla
+                      ? 'এক্সেল সংরক্ষিত: $fileName (${items.length} টি)'
+                      : 'Exported $fileName (${items.length} ${titleLabel.toLowerCase()})',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          action: SnackBarAction(
+            label: isBangla ? 'শেয়ার' : 'Share',
+            textColor: AppColors.mint,
+            onPressed: () {
+              BookExcelService.shareWorkbookFile(
+                savedPath,
+                text: 'MetaPOS $titleLabel ($fileName)',
+              );
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.surfaceDark,
+          content: Text(UserErrorMessage.format(e)),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusyExcel = false);
+    }
+  }
+
+  Uint8List _buildTemplateBytes() {
+    switch (widget.entityType) {
+      case CatalogEntityType.author:
+        return BookExcelService.buildAuthorsTemplateWorkbookBytes();
+      case CatalogEntityType.publisher:
+        return BookExcelService.buildPublishersTemplateWorkbookBytes();
+      case CatalogEntityType.genre:
+        return BookExcelService.buildGenresTemplateWorkbookBytes();
+    }
+  }
+
+  Future<void> _downloadTemplate(bool isBangla) async {
+    if (_isBusyExcel) return;
+    setState(() => _isBusyExcel = true);
+    try {
+      final bytes = _buildTemplateBytes();
+      final savedPath = await BookExcelService.saveWorkbookToDevice(
+        bytes,
+        prefix: '${_filePrefix()}_Template',
+      );
+      if (!mounted) return;
+      final fileName = savedPath.split('/').last;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.surfaceDark,
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            isBangla
+                ? 'টেমপ্লেট সংরক্ষিত: $fileName'
+                : 'Template saved: $fileName',
+            style: const TextStyle(color: Colors.white),
+          ),
+          action: SnackBarAction(
+            label: isBangla ? 'শেয়ার' : 'Share',
+            textColor: AppColors.mint,
+            onPressed: () => BookExcelService.shareWorkbookFile(savedPath),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserErrorMessage.format(e))),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusyExcel = false);
+    }
+  }
+
+  Future<void> _importFromExcel(bool isBangla) async {
+    if (_isBusyExcel) return;
+    final isOnline = ref.read(isOnlineProvider);
+    if (!isOnline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.surfaceDark,
+          content: Text(
+            isBangla
+                ? 'এক্সেল ইমপোর্ট করতে ইন্টারনেট সংযোগ প্রয়োজন।'
+                : 'Internet connection is required to import from Excel.',
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isBusyExcel = true);
+    try {
+      final picked = await BookExcelService.pickExcelFile();
+      if (picked == null) {
+        if (mounted) setState(() => _isBusyExcel = false);
+        return;
+      }
+
+      final parseResult = switch (widget.entityType) {
+        CatalogEntityType.author =>
+          BookExcelService.parseAuthorsWorkbookBytes(picked.bytes),
+        CatalogEntityType.publisher =>
+          BookExcelService.parsePublishersWorkbookBytes(picked.bytes),
+        CatalogEntityType.genre =>
+          BookExcelService.parseGenresWorkbookBytes(picked.bytes),
+      };
+      if (!mounted) return;
+
+      if (parseResult.rows.isEmpty) {
+        setState(() => _isBusyExcel = false);
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(
+              isBangla ? 'ইমপোর্ট করা যায়নি' : 'Nothing to Import',
+            ),
+            content: Text(
+              parseResult.warnings.isNotEmpty
+                  ? parseResult.warnings.take(5).join('\n')
+                  : (isBangla
+                      ? 'নির্বাচিত এক্সেল ফাইলে কোনো বৈধ তথ্য পাওয়া যায়নি।'
+                      : 'No valid rows found in the selected Excel file.'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(isBangla ? 'ঠিক আছে' : 'OK'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+
+      final titleLabel = _title(isBangla);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            isBangla ? 'এক্সেল ইমপোর্ট নিশ্চিত করুন' : 'Confirm Excel Import',
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isBangla
+                    ? 'ফাইল: ${picked.fileName}\nমোট বৈধ $titleLabel: ${parseResult.rows.length} টি'
+                    : 'File: ${picked.fileName}\nValid ${titleLabel.toLowerCase()} found: ${parseResult.rows.length}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isBangla
+                    ? 'বিদ্যমান নামের তথ্য আপডেট হবে এবং নতুন তথ্য যোগ হবে।'
+                    : 'Matching entries (by Name) will be updated and new entries will be created.',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              if (parseResult.warnings.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  isBangla
+                      ? 'সতর্কতা (${parseResult.warnings.length} সারি বাদ পড়েছে):'
+                      : 'Warnings (${parseResult.warnings.length} skipped):',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.statusLowStock,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  parseResult.warnings.take(3).join('\n'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(isBangla ? 'বাতিল' : 'Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.emerald,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(isBangla ? 'ইমপোর্ট করুন' : 'Import'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmed != true || !mounted) {
+        if (mounted) setState(() => _isBusyExcel = false);
+        return;
+      }
+
+      final notifier = ref.read(bookDraftProvider.notifier);
+      final summary = switch (widget.entityType) {
+        CatalogEntityType.author =>
+          await notifier.importAuthorsFromRows(parseResult.rows),
+        CatalogEntityType.publisher =>
+          await notifier.importPublishersFromRows(parseResult.rows),
+        CatalogEntityType.genre =>
+          await notifier.importGenresFromRows(parseResult.rows),
+      };
+
+      if (!mounted) return;
+      setState(() => _isBusyExcel = false);
+
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(isBangla ? 'ইমপোর্ট সম্পন্ন' : 'Import Complete'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isBangla
+                    ? 'নতুন যোগ হয়েছে: ${summary.created}\nআপডেট হয়েছে: ${summary.updated}\nব্যর্থ: ${summary.failed}'
+                    : 'Created: ${summary.created}\nUpdated: ${summary.updated}\nFailed: ${summary.failed}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              if (summary.errors.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  summary.errors.take(4).join('\n'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.statusOutOfStock,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.emerald,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(isBangla ? 'সম্পন্ন' : 'Done'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isBusyExcel = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.surfaceDark,
+            content: Text(UserErrorMessage.format(e)),
+          ),
+        );
+      }
     }
   }
 
@@ -466,15 +803,146 @@ class _CatalogEntityScreenState extends ConsumerState<CatalogEntityScreen> {
                 : 'Add ${_singularLabel(isBangla)}',
             onPressed: () => _openEditor(),
           ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+            tooltip: isBangla ? 'এক্সেল অপশন' : 'Excel Options',
+            onSelected: (value) {
+              if (value == 'export') {
+                _exportToExcel(visibleItems, isBangla);
+              } else if (value == 'import') {
+                _importFromExcel(isBangla);
+              } else if (value == 'template') {
+                _downloadTemplate(isBangla);
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'import',
+                child: Row(
+                  children: [
+                    const Icon(Icons.file_upload_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Text(
+                      isBangla ? 'এক্সেল থেকে ইমপোর্ট' : 'Import from Excel',
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'export',
+                child: Row(
+                  children: [
+                    const Icon(Icons.file_download_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Text(isBangla ? 'এক্সেলে এক্সপোর্ট' : 'Export to Excel'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'template',
+                child: Row(
+                  children: [
+                    const Icon(Icons.description_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Text(
+                      isBangla
+                          ? 'স্যাম্পল এক্সেল টেমপ্লেট'
+                          : 'Download Excel Template',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
       body: SafeArea(
         top: false,
         child: Column(
           children: [
+            // Excel Import / Export Quick Action Bar
             Container(
               color: AppColors.surface,
-              padding: const EdgeInsets.all(AppSpacing.md),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                AppSpacing.xs,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.emeraldDark,
+                        side: const BorderSide(color: AppColors.emerald),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
+                      icon: _isBusyExcel
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.emerald,
+                              ),
+                            )
+                          : const Icon(Icons.file_upload_outlined, size: 18),
+                      label: Text(
+                        isBangla ? 'এক্সেল ইমপোর্ট' : 'Import Excel',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: _isBusyExcel
+                          ? null
+                          : () => _importFromExcel(isBangla),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.emerald,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
+                      icon: const Icon(Icons.file_download_outlined, size: 18),
+                      label: Text(
+                        isBangla ? 'এক্সেল এক্সপোর্ট' : 'Export Excel',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: _isBusyExcel
+                          ? null
+                          : () => _exportToExcel(visibleItems, isBangla),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            Container(
+              color: AppColors.surface,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.xs,
+                AppSpacing.md,
+                AppSpacing.sm,
+              ),
               child: TextField(
                 controller: _searchController,
                 onChanged: (_) => setState(() {}),

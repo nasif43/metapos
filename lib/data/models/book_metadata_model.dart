@@ -433,3 +433,38 @@ class BookExcelImportSummary {
 
   int get totalProcessed => created + updated + queuedOffline;
 }
+
+/// Parsed row for importing a catalog entity (`book.author`, `book.publisher`, or `book.genre`)
+/// from an Excel (`.xlsx`) workbook.
+class CatalogEntityImportRow {
+  final String name;
+  final int? birthYear;
+  final String? website;
+  final String? note;
+  final String? parentName;
+
+  const CatalogEntityImportRow({
+    required this.name,
+    this.birthYear,
+    this.website,
+    this.note,
+    this.parentName,
+  });
+}
+
+/// Summary returned after importing catalog entities (authors, publishers, or genres) from Excel.
+class CatalogEntityImportSummary {
+  final int created;
+  final int updated;
+  final int failed;
+  final List<String> errors;
+
+  const CatalogEntityImportSummary({
+    this.created = 0,
+    this.updated = 0,
+    this.failed = 0,
+    this.errors = const [],
+  });
+
+  int get totalProcessed => created + updated;
+}

@@ -23,6 +23,18 @@ class BookExcelParseResult {
   });
 }
 
+/// Parsed result returned by entity `.xlsx` parsers
+/// (`parseAuthorsWorkbookBytes`, `parsePublishersWorkbookBytes`, `parseGenresWorkbookBytes`).
+class CatalogEntityExcelParseResult {
+  final List<CatalogEntityImportRow> rows;
+  final List<String> warnings;
+
+  const CatalogEntityExcelParseResult({
+    this.rows = const [],
+    this.warnings = const [],
+  });
+}
+
 /// Pure-Dart OOXML (`.xlsx`) import & export service for MetaPOS books.
 ///
 /// Generates standard `.xlsx` workbooks compatible with Microsoft Excel,
@@ -42,6 +54,27 @@ class BookExcelService {
     'Edition',
     'Year',
     'SKU',
+  ];
+
+  static const List<String> authorHeaders = [
+    'Name',
+    'Birth Year',
+    'Website',
+    'Books Count',
+  ];
+
+  static const List<String> publisherHeaders = [
+    'Name',
+    'Website',
+    'Note',
+    'Books Count',
+  ];
+
+  static const List<String> genreHeaders = [
+    'Name',
+    'Parent Genre',
+    'Full Name',
+    'Books Count',
   ];
 
   /// Encodes [books] into a standards-compliant `.xlsx` workbook byte array.
@@ -87,6 +120,97 @@ class BookExcelService {
       ],
     ];
     return _encodeRowsToXlsx(sheetRows, sheetName: 'Books');
+  }
+
+  // ─── Authors, Publishers, and Genres `.xlsx` Export & Templates ─────────────
+
+  /// Encodes [authors] (`book.author`) into an `.xlsx` workbook byte array.
+  static Uint8List buildAuthorsWorkbookBytes(List<BookLookupItem> authors) {
+    final sheetRows = <List<Object?>>[
+      authorHeaders,
+      for (final a in authors)
+        [
+          a.name,
+          a.birthYear,
+          a.website ?? '',
+          a.bookCount,
+        ],
+    ];
+    return _encodeRowsToXlsx(sheetRows, sheetName: 'Authors');
+  }
+
+  /// Generates a sample `.xlsx` template for importing authors.
+  static Uint8List buildAuthorsTemplateWorkbookBytes() {
+    final sheetRows = <List<Object?>>[
+      authorHeaders,
+      [
+        'হুমায়ূন আহমেদ',
+        1948,
+        'https://example.com',
+        0,
+      ],
+    ];
+    return _encodeRowsToXlsx(sheetRows, sheetName: 'Authors');
+  }
+
+  /// Encodes [publishers] (`book.publisher`) into an `.xlsx` workbook byte array.
+  static Uint8List buildPublishersWorkbookBytes(
+    List<BookLookupItem> publishers,
+  ) {
+    final sheetRows = <List<Object?>>[
+      publisherHeaders,
+      for (final pub in publishers)
+        [
+          pub.name,
+          pub.website ?? '',
+          pub.note ?? '',
+          pub.bookCount,
+        ],
+    ];
+    return _encodeRowsToXlsx(sheetRows, sheetName: 'Publishers');
+  }
+
+  /// Generates a sample `.xlsx` template for importing publishers.
+  static Uint8List buildPublishersTemplateWorkbookBytes() {
+    final sheetRows = <List<Object?>>[
+      publisherHeaders,
+      [
+        'প্রথমা প্রকাশন',
+        'https://prothoma.com',
+        'ঢাকা',
+        0,
+      ],
+    ];
+    return _encodeRowsToXlsx(sheetRows, sheetName: 'Publishers');
+  }
+
+  /// Encodes [genres] (`book.genre`) into an `.xlsx` workbook byte array.
+  static Uint8List buildGenresWorkbookBytes(List<BookLookupItem> genres) {
+    final sheetRows = <List<Object?>>[
+      genreHeaders,
+      for (final g in genres)
+        [
+          g.name,
+          g.parentName ?? '',
+          g.completeName ?? g.name,
+          g.bookCount,
+        ],
+    ];
+    return _encodeRowsToXlsx(sheetRows, sheetName: 'Genres');
+  }
+
+  /// Generates a sample `.xlsx` template for importing genres.
+  static Uint8List buildGenresTemplateWorkbookBytes() {
+    final sheetRows = <List<Object?>>[
+      genreHeaders,
+      [
+        'ঐতিহাসিক উপন্যাস',
+        'উপন্যাস',
+        'উপন্যাস / ঐতিহাসিক উপন্যাস',
+        0,
+      ],
+    ];
+    return _encodeRowsToXlsx(sheetRows, sheetName: 'Genres');
   }
 
   /// Saves exported `.xlsx` bytes to the device Downloads folder (with fallback to app docs)
@@ -147,6 +271,259 @@ class BookExcelService {
 
   /// Parses an `.xlsx` workbook byte array into validated [CreateBookRequest] rows.
   static BookExcelParseResult parseWorkbookBytes(Uint8List bytes) {
+    final sheetRead = _readSheetRows(bytes);
+    if (sheetRead.error != null) {
+      return BookExcelParseResult(warnings: [sheetRead.error!]);
+    }
+    final rawRows = sheetRead.rows;
+
+    // Map headers (supports both English & Bangla aliases)
+    final headerMap = _buildHeaderMap(rawRows.first);
+
+    final titleCol = _findCol(headerMap, ['title', 'name', 'book title', 'book name', 'বইয়ের নাম', 'নাম']);
+    final priceCol = _findCol(headerMap, ['price (bdt)', 'price', 'list_price', 'sales price', 'মূল্য', 'দাম']);
+    final stockCol = _findCol(headerMap, ['stock qty', 'stock', 'qty', 'quantity', 'on hand', 'book_qty_on_hand', 'মজুদ', 'মজুদ সংখ্যা']);
+    final isbnCol = _findCol(headerMap, ['isbn', 'isbn13', 'isbn-13']);
+    final barcodeCol = _findCol(headerMap, ['barcode', 'বারকোড']);
+    final authorCol = _findCol(headerMap, ['authors', 'author', 'লেখক']);
+    final publisherCol = _findCol(headerMap, ['publisher', 'প্রকাশক']);
+    final genreCol = _findCol(headerMap, ['genre', 'ধরন', 'জনরা']);
+    final formatCol = _findCol(headerMap, ['format', 'book_format', 'ফরম্যাট']);
+    final editionCol = _findCol(headerMap, ['edition', 'book_edition', 'সংস্করণ']);
+    final yearCol = _findCol(headerMap, ['year', 'publication year', 'book_publication_year', 'প্রকাশকাল']);
+    final skuCol = _findCol(headerMap, ['sku', 'internal reference', 'default_code', 'কোড']);
+
+    if (titleCol == null || priceCol == null) {
+      return const BookExcelParseResult(
+        warnings: [
+          'Required columns "Title" and "Price (BDT)" were not found in the header row.',
+        ],
+      );
+    }
+
+    final parsed = <CreateBookRequest>[];
+    final warnings = <String>[];
+
+    for (var r = 1; r < rawRows.length; r++) {
+      final row = rawRows[r];
+      final title = _cellAt(row, titleCol);
+      if (title == null) {
+        warnings.add('Row ${r + 1}: skipped (missing Title).');
+        continue;
+      }
+
+      final priceRaw = _cellAt(row, priceCol)?.replaceAll(RegExp(r'[^0-9.]'), '');
+      final price = double.tryParse(priceRaw ?? '');
+      if (price == null || price <= 0) {
+        warnings.add('Row ${r + 1} ($title): skipped (invalid Price).');
+        continue;
+      }
+
+      final stockRaw = _cellAt(row, stockCol);
+      final stockNum = double.tryParse(stockRaw ?? '');
+      final stock = stockNum != null && stockNum >= 0 ? stockNum.round() : 1;
+
+      final isbn = _cleanCodeValue(_cellAt(row, isbnCol));
+      final barcode = _cleanCodeValue(_cellAt(row, barcodeCol));
+      final yearNum = double.tryParse(_cellAt(row, yearCol) ?? '');
+
+      parsed.add(
+        CreateBookRequest(
+          name: title,
+          listPrice: price,
+          bookQtyOnHand: stock,
+          isbn: isbn,
+          barcode: barcode,
+          defaultCode: _cellAt(row, skuCol),
+          newAuthorName: _cellAt(row, authorCol),
+          newPublisherName: _cellAt(row, publisherCol),
+          newGenreName: _cellAt(row, genreCol),
+          bookFormat: _normalizeFormat(_cellAt(row, formatCol)),
+          bookEdition: _cellAt(row, editionCol),
+          bookPublicationYear:
+              yearNum != null && yearNum > 0 ? yearNum.round() : null,
+        ),
+      );
+    }
+
+    return BookExcelParseResult(rows: parsed, warnings: warnings);
+  }
+
+  /// Parses an `.xlsx` workbook byte array into validated author import rows.
+  static CatalogEntityExcelParseResult parseAuthorsWorkbookBytes(
+    Uint8List bytes,
+  ) {
+    final sheetRead = _readSheetRows(bytes);
+    if (sheetRead.error != null) {
+      return CatalogEntityExcelParseResult(warnings: [sheetRead.error!]);
+    }
+    final rawRows = sheetRead.rows;
+    final headerMap = _buildHeaderMap(rawRows.first);
+
+    final nameCol = _findCol(headerMap, [
+      'name',
+      'author',
+      'author name',
+      'লেখক',
+      'লেখকের নাম',
+      'নাম',
+    ]);
+    final birthYearCol = _findCol(headerMap, [
+      'birth year',
+      'birth_year',
+      'born',
+      'জন্মসাল',
+      'জন্ম',
+    ]);
+    final websiteCol = _findCol(headerMap, ['website', 'url', 'ওয়েবসাইট']);
+
+    if (nameCol == null) {
+      return const CatalogEntityExcelParseResult(
+        warnings: ['Required column "Name" was not found in the header row.'],
+      );
+    }
+
+    final parsed = <CatalogEntityImportRow>[];
+    final warnings = <String>[];
+
+    for (var r = 1; r < rawRows.length; r++) {
+      final row = rawRows[r];
+      final name = _cellAt(row, nameCol);
+      if (name == null) {
+        warnings.add('Row ${r + 1}: skipped (missing Name).');
+        continue;
+      }
+      final birthYearRaw = _cellAt(row, birthYearCol);
+      final birthYearNum = double.tryParse(birthYearRaw ?? '');
+      parsed.add(
+        CatalogEntityImportRow(
+          name: name,
+          birthYear: birthYearNum != null && birthYearNum > 0
+              ? birthYearNum.round()
+              : null,
+          website: _cellAt(row, websiteCol),
+        ),
+      );
+    }
+
+    return CatalogEntityExcelParseResult(rows: parsed, warnings: warnings);
+  }
+
+  /// Parses an `.xlsx` workbook byte array into validated publisher import rows.
+  static CatalogEntityExcelParseResult parsePublishersWorkbookBytes(
+    Uint8List bytes,
+  ) {
+    final sheetRead = _readSheetRows(bytes);
+    if (sheetRead.error != null) {
+      return CatalogEntityExcelParseResult(warnings: [sheetRead.error!]);
+    }
+    final rawRows = sheetRead.rows;
+    final headerMap = _buildHeaderMap(rawRows.first);
+
+    final nameCol = _findCol(headerMap, [
+      'name',
+      'publisher',
+      'publisher name',
+      'প্রকাশক',
+      'প্রকাশকের নাম',
+      'নাম',
+    ]);
+    final websiteCol = _findCol(headerMap, ['website', 'url', 'ওয়েবসাইট']);
+    final noteCol = _findCol(headerMap, [
+      'note',
+      'notes',
+      'description',
+      'নোট',
+      'মন্তব্য',
+    ]);
+
+    if (nameCol == null) {
+      return const CatalogEntityExcelParseResult(
+        warnings: ['Required column "Name" was not found in the header row.'],
+      );
+    }
+
+    final parsed = <CatalogEntityImportRow>[];
+    final warnings = <String>[];
+
+    for (var r = 1; r < rawRows.length; r++) {
+      final row = rawRows[r];
+      final name = _cellAt(row, nameCol);
+      if (name == null) {
+        warnings.add('Row ${r + 1}: skipped (missing Name).');
+        continue;
+      }
+      parsed.add(
+        CatalogEntityImportRow(
+          name: name,
+          website: _cellAt(row, websiteCol),
+          note: _cellAt(row, noteCol),
+        ),
+      );
+    }
+
+    return CatalogEntityExcelParseResult(rows: parsed, warnings: warnings);
+  }
+
+  /// Parses an `.xlsx` workbook byte array into validated genre import rows.
+  static CatalogEntityExcelParseResult parseGenresWorkbookBytes(
+    Uint8List bytes,
+  ) {
+    final sheetRead = _readSheetRows(bytes);
+    if (sheetRead.error != null) {
+      return CatalogEntityExcelParseResult(warnings: [sheetRead.error!]);
+    }
+    final rawRows = sheetRead.rows;
+    final headerMap = _buildHeaderMap(rawRows.first);
+
+    final nameCol = _findCol(headerMap, [
+      'name',
+      'genre',
+      'genre name',
+      'ধরন',
+      'ধরনের নাম',
+      'জনরা',
+      'নাম',
+    ]);
+    final parentCol = _findCol(headerMap, [
+      'parent genre',
+      'parent',
+      'parent_id',
+      'parent_name',
+      'মূল ধরন',
+    ]);
+
+    if (nameCol == null) {
+      return const CatalogEntityExcelParseResult(
+        warnings: ['Required column "Name" was not found in the header row.'],
+      );
+    }
+
+    final parsed = <CatalogEntityImportRow>[];
+    final warnings = <String>[];
+
+    for (var r = 1; r < rawRows.length; r++) {
+      final row = rawRows[r];
+      final name = _cellAt(row, nameCol);
+      if (name == null) {
+        warnings.add('Row ${r + 1}: skipped (missing Name).');
+        continue;
+      }
+      parsed.add(
+        CatalogEntityImportRow(
+          name: name,
+          parentName: _cellAt(row, parentCol),
+        ),
+      );
+    }
+
+    return CatalogEntityExcelParseResult(rows: parsed, warnings: warnings);
+  }
+
+  /// Extracts non-empty string rows from the first worksheet of an `.xlsx` archive.
+  static ({List<List<String>> rows, String? error}) _readSheetRows(
+    Uint8List bytes,
+  ) {
     final archive = ZipDecoder().decodeBytes(bytes);
 
     // 1. Parse optional sharedStrings.xml
@@ -176,8 +553,9 @@ class BookExcelService {
         );
 
     if (sheetFile == null) {
-      return const BookExcelParseResult(
-        warnings: ['No worksheet found in the selected .xlsx file.'],
+      return (
+        rows: const [],
+        error: 'No worksheet found in the selected .xlsx file.',
       );
     }
 
@@ -228,102 +606,38 @@ class BookExcelService {
     }
 
     if (rawRows.length < 2) {
-      return const BookExcelParseResult(
-        warnings: ['The Excel file has no data rows beneath the header.'],
+      return (
+        rows: const [],
+        error: 'The Excel file has no data rows beneath the header.',
       );
     }
 
-    // 3. Map headers (supports both English & Bangla aliases)
+    return (rows: rawRows, error: null);
+  }
+
+  static Map<String, int> _buildHeaderMap(List<String> headers) {
     final headerMap = <String, int>{};
-    final headers = rawRows.first;
     for (var col = 0; col < headers.length; col++) {
       final norm = _normalizeHeader(headers[col]);
       if (norm.isNotEmpty) {
         headerMap[norm] = col;
       }
     }
+    return headerMap;
+  }
 
-    int? findCol(List<String> aliases) {
-      for (final alias in aliases) {
-        final idx = headerMap[_normalizeHeader(alias)];
-        if (idx != null) return idx;
-      }
-      return null;
+  static int? _findCol(Map<String, int> headerMap, List<String> aliases) {
+    for (final alias in aliases) {
+      final idx = headerMap[_normalizeHeader(alias)];
+      if (idx != null) return idx;
     }
+    return null;
+  }
 
-    final titleCol = findCol(['title', 'name', 'book title', 'book name', 'বইয়ের নাম', 'নাম']);
-    final priceCol = findCol(['price (bdt)', 'price', 'list_price', 'sales price', 'মূল্য', 'দাম']);
-    final stockCol = findCol(['stock qty', 'stock', 'qty', 'quantity', 'on hand', 'book_qty_on_hand', 'মজুদ', 'মজুদ সংখ্যা']);
-    final isbnCol = findCol(['isbn', 'isbn13', 'isbn-13']);
-    final barcodeCol = findCol(['barcode', 'বারকোড']);
-    final authorCol = findCol(['authors', 'author', 'লেখক']);
-    final publisherCol = findCol(['publisher', 'প্রকাশক']);
-    final genreCol = findCol(['genre', 'ধরন', 'জনরা']);
-    final formatCol = findCol(['format', 'book_format', 'ফরম্যাট']);
-    final editionCol = findCol(['edition', 'book_edition', 'সংস্করণ']);
-    final yearCol = findCol(['year', 'publication year', 'book_publication_year', 'প্রকাশকাল']);
-    final skuCol = findCol(['sku', 'internal reference', 'default_code', 'কোড']);
-
-    if (titleCol == null || priceCol == null) {
-      return const BookExcelParseResult(
-        warnings: [
-          'Required columns "Title" and "Price (BDT)" were not found in the header row.',
-        ],
-      );
-    }
-
-    String? cellAt(List<String> row, int? col) {
-      if (col == null || col >= row.length) return null;
-      final v = row[col].trim();
-      return v.isEmpty ? null : v;
-    }
-
-    final parsed = <CreateBookRequest>[];
-    final warnings = <String>[];
-
-    for (var r = 1; r < rawRows.length; r++) {
-      final row = rawRows[r];
-      final title = cellAt(row, titleCol);
-      if (title == null) {
-        warnings.add('Row ${r + 1}: skipped (missing Title).');
-        continue;
-      }
-
-      final priceRaw = cellAt(row, priceCol)?.replaceAll(RegExp(r'[^0-9.]'), '');
-      final price = double.tryParse(priceRaw ?? '');
-      if (price == null || price <= 0) {
-        warnings.add('Row ${r + 1} ($title): skipped (invalid Price).');
-        continue;
-      }
-
-      final stockRaw = cellAt(row, stockCol);
-      final stockNum = double.tryParse(stockRaw ?? '');
-      final stock = stockNum != null && stockNum >= 0 ? stockNum.round() : 1;
-
-      final isbn = _cleanCodeValue(cellAt(row, isbnCol));
-      final barcode = _cleanCodeValue(cellAt(row, barcodeCol));
-      final yearNum = double.tryParse(cellAt(row, yearCol) ?? '');
-
-      parsed.add(
-        CreateBookRequest(
-          name: title,
-          listPrice: price,
-          bookQtyOnHand: stock,
-          isbn: isbn,
-          barcode: barcode,
-          defaultCode: cellAt(row, skuCol),
-          newAuthorName: cellAt(row, authorCol),
-          newPublisherName: cellAt(row, publisherCol),
-          newGenreName: cellAt(row, genreCol),
-          bookFormat: _normalizeFormat(cellAt(row, formatCol)),
-          bookEdition: cellAt(row, editionCol),
-          bookPublicationYear:
-              yearNum != null && yearNum > 0 ? yearNum.round() : null,
-        ),
-      );
-    }
-
-    return BookExcelParseResult(rows: parsed, warnings: warnings);
+  static String? _cellAt(List<String> row, int? col) {
+    if (col == null || col >= row.length) return null;
+    final v = row[col].trim();
+    return v.isEmpty ? null : v;
   }
 
   /// Strips trailing `.0` when Excel stores numeric ISBNs/barcodes as floats.

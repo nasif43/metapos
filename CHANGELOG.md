@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.6] - 2026-12-27
+
+### Added
+- **Excel (`.xlsx`) Import, Export & Templates for All Catalog Categories**:
+  - Extended Excel import, export, sample `.xlsx` template download, and native Share support from Books to **Authors (`লেখকগণ`)**, **Publishers (`প্রকাশকগণ`)**, and **Genres (`ধরন`)** inside `CatalogEntityScreen`.
+  - Pure-Dart OOXML `.xlsx` readers/writers with full Bangla UTF-8 and English column alias support:
+    - **Authors:** `Name`, `Birth Year`, `Website`, `Books Count`
+    - **Publishers:** `Name`, `Website`, `Note`, `Books Count`
+    - **Genres:** `Name`, `Parent Genre`, `Full Name`, `Books Count` (automatically resolves or creates parent genres during import)
+  - Bulk import matches existing records by name to update them in Odoo 19 while creating new entries, preserving existing optional fields when blank.
+
+---
+
 ## [1.1.5] - 2026-12-27
 
 ### Added

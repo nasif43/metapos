@@ -536,6 +536,162 @@ class BookDraftNotifier extends StateNotifier<BookDraftState> {
     );
   }
 
+  /// Imports parsed Excel author rows into Odoo `book.author` (updating existing matches
+  /// by case-insensitive name and creating new records).
+  Future<CatalogEntityImportSummary> importAuthorsFromRows(
+    List<CatalogEntityImportRow> rows,
+  ) async {
+    int created = 0;
+    int updated = 0;
+    int failed = 0;
+    final errors = <String>[];
+
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      final target = row.name.trim().toLowerCase();
+      BookLookupItem? match;
+      for (final existing in state.authors) {
+        if (existing.name.trim().toLowerCase() == target) {
+          match = existing;
+          break;
+        }
+      }
+
+      try {
+        await saveAuthor(
+          id: match?.id,
+          name: row.name,
+          birthYear: row.birthYear ?? match?.birthYear,
+          website: row.website ?? match?.website,
+        );
+        if (match != null) {
+          updated++;
+        } else {
+          created++;
+        }
+      } catch (e) {
+        failed++;
+        errors.add('Row ${i + 2} (${row.name}): ${UserErrorMessage.format(e)}');
+      }
+    }
+
+    return CatalogEntityImportSummary(
+      created: created,
+      updated: updated,
+      failed: failed,
+      errors: errors,
+    );
+  }
+
+  /// Imports parsed Excel publisher rows into Odoo `book.publisher` (updating existing matches
+  /// by case-insensitive name and creating new records).
+  Future<CatalogEntityImportSummary> importPublishersFromRows(
+    List<CatalogEntityImportRow> rows,
+  ) async {
+    int created = 0;
+    int updated = 0;
+    int failed = 0;
+    final errors = <String>[];
+
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      final target = row.name.trim().toLowerCase();
+      BookLookupItem? match;
+      for (final existing in state.publishers) {
+        if (existing.name.trim().toLowerCase() == target) {
+          match = existing;
+          break;
+        }
+      }
+
+      try {
+        await savePublisher(
+          id: match?.id,
+          name: row.name,
+          website: row.website ?? match?.website,
+          note: row.note ?? match?.note,
+        );
+        if (match != null) {
+          updated++;
+        } else {
+          created++;
+        }
+      } catch (e) {
+        failed++;
+        errors.add('Row ${i + 2} (${row.name}): ${UserErrorMessage.format(e)}');
+      }
+    }
+
+    return CatalogEntityImportSummary(
+      created: created,
+      updated: updated,
+      failed: failed,
+      errors: errors,
+    );
+  }
+
+  /// Imports parsed Excel genre rows into Odoo `book.genre` (resolving or creating
+  /// referenced parent genres, updating existing matches, and creating new records).
+  Future<CatalogEntityImportSummary> importGenresFromRows(
+    List<CatalogEntityImportRow> rows,
+  ) async {
+    int created = 0;
+    int updated = 0;
+    int failed = 0;
+    final errors = <String>[];
+
+    BookLookupItem? findGenreByName(String name) {
+      final target = name.trim().toLowerCase();
+      for (final g in state.genres) {
+        if (g.name.trim().toLowerCase() == target ||
+            (g.completeName?.trim().toLowerCase() == target)) {
+          return g;
+        }
+      }
+      return null;
+    }
+
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      try {
+        final match = findGenreByName(row.name);
+
+        int? resolvedParentId = match?.parentId;
+        final parentName = row.parentName?.trim();
+        if (parentName != null &&
+            parentName.isNotEmpty &&
+            parentName.toLowerCase() != row.name.trim().toLowerCase()) {
+          var parentMatch = findGenreByName(parentName);
+          parentMatch ??= await saveGenre(name: parentName);
+          if (parentMatch.id != match?.id) {
+            resolvedParentId = parentMatch.id;
+          }
+        }
+
+        await saveGenre(
+          id: match?.id,
+          name: row.name,
+          parentId: resolvedParentId,
+        );
+        if (match != null) {
+          updated++;
+        } else {
+          created++;
+        }
+      } catch (e) {
+        failed++;
+        errors.add('Row ${i + 2} (${row.name}): ${UserErrorMessage.format(e)}');
+      }
+    }
+
+    return CatalogEntityImportSummary(
+      created: created,
+      updated: updated,
+      failed: failed,
+      errors: errors,
+    );
+  }
+
   CreateBookRequest _resolveLookupNamesFromCache(CreateBookRequest req) {
     final authorIds = List<int>.from(req.authorIds);
     String? remainingNewAuthor = req.newAuthorName;
